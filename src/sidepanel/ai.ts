@@ -3,7 +3,8 @@ import { DEFAULT_EMBED_MODEL, DEFAULT_TEXT_MODEL } from '../lib/gemini';
 import { loadSettings, saveSettings } from '../lib/geminiStore';
 import { assertReady, generate } from '../lib/gemini';
 import { recipeFromGemini } from '../lib/geminiRecipe';
-import { pageTextPrompt, type GeminiRecipe } from '../lib/prompts';
+import { fileToImagePart } from './image';
+import { pageTextPrompt, photoPrompt, type GeminiRecipe } from '../lib/prompts';
 import type { Recipe } from '../lib/recipe';
 
 export interface AiState {
@@ -128,6 +129,10 @@ export interface PageHooks {
   /** URL of the page the panel is showing. */
   currentUrl(): string | undefined;
   show(recipe: Recipe): void;
+  /** Pinned-slot generation: changes whenever the pinned photo slot is replaced, closed or refreshed. */
+  photoSlot(): number;
+  /** Puts a photo recipe in the pinned Page slot. */
+  showPhoto(recipe: Recipe): void;
   message(title: string): void;
 }
 
@@ -158,4 +163,36 @@ export async function readPageWithGemini(): Promise<void> {
   if (!answer) return;
   if ('none' in answer) hooks.message(GEMINI_FOUND_NOTHING);
   else hooks.show(answer.recipe);
+}
+
+export const NOT_AN_IMAGE = "That isn't an image.";
+export const GEMINI_FOUND_NO_PHOTO_RECIPE = "Gemini didn't find a recipe in that photo.";
+
+export async function readPhotoWithGemini(file: Blob): Promise<void> {
+  const hooks = pageHooks;
+  if (!hooks) return;
+  if (!file.type.startsWith('image/')) {
+    ai.error = NOT_AN_IMAGE;
+    ai.errorCode = 'other';
+    onChange();
+    return;
+  }
+  const slotAtStart = hooks.photoSlot();
+  const answer = await runAi(
+    'Reading the photo',
+    async (signal) => {
+      assertReady(ai.settings);
+      const image = await fileToImagePart(file);
+      const g = await generate<GeminiRecipe>(photoPrompt(image), ai.settings, { signal });
+      if (g.found === false) return { none: true as const };
+      return { recipe: recipeFromGemini(g, { origin: 'photo' }) };
+    },
+    () => hooks.photoSlot() === slotAtStart,
+  );
+  if (!answer) return;
+  if ('none' in answer) {
+    ai.error = GEMINI_FOUND_NO_PHOTO_RECIPE;
+    ai.errorCode = 'other';
+    onChange();
+  } else hooks.showPhoto(answer.recipe);
 }

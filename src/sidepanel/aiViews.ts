@@ -88,3 +88,12 @@ export function renderBusy(state: AiState, cancel: () => void, openSettings: () 
   }
   return null;
 }
+
+export function renderPinnedBar(close: () => void): HTMLElement {
+  return el(
+    'div',
+    { class: 'pinned-bar' },
+    el('span', {}, '📷 From photo'),
+    el('button', { attrs: { 'aria-label': 'Close photo recipe' }, on: { click: close } }, '✕'),
+  );
+}

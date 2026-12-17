@@ -74,3 +74,11 @@ export function pageTextPrompt(page: { title: string; url: string; text: string 
     schema: RECIPE_SCHEMA,
   };
 }
+
+export function photoPrompt(image: { mimeType: string; data: string }): GenerateRequest {
+  return {
+    system: `You read a photo of a recipe (a cookbook page, a card, a screenshot) and extract the one recipe in it. If the photo shows no recipe, set found to false and leave name empty and ingredients and steps empty.\n${LINE_RULES}`,
+    parts: [{ inlineData: image }, { text: 'Extract the recipe in this photo.' }],
+    schema: RECIPE_SCHEMA,
+  };
+}

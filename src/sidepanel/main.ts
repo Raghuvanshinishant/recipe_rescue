@@ -19,8 +19,8 @@ import {
   type TimerMap,
 } from '../lib/timerStore';
 import type { UnitSystem } from '../lib/units';
-import { ai, bindPage, cancelAi, checkKey, initAi, readPageWithGemini, setEnabled, setKey, setModels } from './ai';
-import { renderBusy, renderSettings } from './aiViews';
+import { ai, bindPage, cancelAi, checkKey, initAi, readPageWithGemini, readPhotoWithGemini, aiReady, setEnabled, setKey, setModels } from './ai';
+import { renderBusy, renderPinnedBar, renderSettings } from './aiViews';
 import { renderBox, renderNav, renderShopping, type Tab } from './boxViews';
 import { el } from './dom';
 import { renderCard, renderCook, type Actions, type SavedInfo, type ViewState } from './views';
@@ -34,6 +34,10 @@ let tab: Tab = 'page';
 let pageView: ViewState | null = null;
 let pageMessage: { title: string; detail?: string } = { title: 'Reading this page…' };
 let lastUrl: string | undefined;
+/** True while pageView is a photo recipe: tab switches and page loads leave it alone. */
+let pinned = false;
+/** Bumped whenever the pinned slot is replaced, closed or refreshed, so a slow photo read can tell. */
+let pinGen = 0;
 /** A saved recipe opened from the box. */
 let boxView: ViewState | null = null;
 
@@ -108,9 +112,30 @@ bindPage({
     if (tab === 'page') render();
   },
   message: (title) => setPageMessage(title),
+  photoSlot: () => pinGen,
+  showPhoto(recipe) {
+    if (pageView?.mode === 'cook') setKeepAwake(false);
+    pinned = true;
+    pinGen++;
+    pageView = newView(recipe, 'page');
+    tab = 'page';
+    render();
+  },
 });
 
-async function readActiveTab(): Promise<void> {
+/** Drops the pinned photo (if any) so the next page read starts clean. */
+function unpin(): void {
+  pinGen++;
+  if (!pinned) return;
+  pinned = false;
+  clearPage();
+}
+
+async function readActiveTab(fromRefresh = false): Promise<void> {
+  if (pinned) {
+    if (!fromRefresh) return;
+    unpin();
+  } else if (fromRefresh) pinGen++;
   const [tabInfo] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (tabInfo?.id === undefined) return setPageMessage('No page to read.');
 
@@ -178,6 +203,7 @@ function render(): void {
         { class: 'empty' },
         el('h1', {}, pageMessage.title),
         pageMessage.detail ? el('p', {}, pageMessage.detail) : null,
+        aiReady() ? el('p', { class: 'hint' }, 'Or paste (⌘V) or drop a photo of a recipe here.') : null,
         pageMessage.title === NO_RECIPE_TITLE
           ? el('button', { on: { click: () => void readPageWithGemini() } }, '✨ Read with Gemini')
           : null,
@@ -249,7 +275,15 @@ function render(): void {
   }
 
   const busy = cooking ? null : renderBusy(ai, cancelAi, () => goTo('settings'));
-  app.replaceChildren(...[nav, busy, ...body].filter((n): n is Node => n !== null));
+  const pinnedBar =
+    pinned && tab === 'page' && !cooking
+      ? renderPinnedBar(() => {
+          unpin();
+          render();
+          void readActiveTab();
+        })
+      : null;
+  app.replaceChildren(...[nav, pinnedBar, busy, ...body].filter((n): n is Node => n !== null));
   syncTicker();
 }
 
@@ -624,6 +658,26 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
+function photoFrom(files: FileList | File[] | undefined): File | undefined {
+  return files && files.length > 0 ? files[0] : undefined;
+}
+document.addEventListener('paste', (e) => {
+  const file = photoFrom(e.clipboardData?.files);
+  if (!file || !aiReady()) return;
+  e.preventDefault();
+  void readPhotoWithGemini(file);
+});
+// dragover must be cancelled or the browser never fires drop.
+document.addEventListener('dragover', (e) => {
+  if (aiReady() && e.dataTransfer?.types?.includes('Files') !== false) e.preventDefault();
+});
+document.addEventListener('drop', (e) => {
+  const file = photoFrom(e.dataTransfer?.files);
+  if (!file || !aiReady()) return;
+  e.preventDefault();
+  void readPhotoWithGemini(file);
+});
+
 window.addEventListener('pagehide', () => setKeepAwake(false));
 
 chrome.runtime.onMessage.addListener((message: unknown) => {
@@ -633,7 +687,7 @@ chrome.runtime.onMessage.addListener((message: unknown) => {
     tab = 'page';
     render();
   }
-  void readActiveTab();
+  void readActiveTab(true);
 });
 chrome.tabs.onActivated.addListener(() => void readActiveTab());
 chrome.tabs.onUpdated.addListener((_tabId, info, tabInfo) => {

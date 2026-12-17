@@ -338,3 +338,6 @@ button.danger { background: #b91c1c; border-color: #b91c1c; color: #fff; font-si
 .settings .switch { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-weight: 600; }
 .settings .note { color: var(--muted); font-size: 0.8rem; margin-top: 14px; }
 .settings .key-status { margin-left: 8px; font-size: 0.85rem; }
+
+.pinned-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; margin-bottom: 8px; border-radius: 8px; background: #f3efe6; font-size: 13px; }
+.pinned-bar button { border: 0; background: transparent; cursor: pointer; font-size: 14px; }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GeminiError } from '../src/lib/gemini';
 import { recipeFromGemini, normaliseDigits } from '../src/lib/geminiRecipe';
-import { LINE_RULES, pageTextPrompt, trimPageText, type GeminiRecipe } from '../src/lib/prompts';
+import { LINE_RULES, pageTextPrompt, photoPrompt, trimPageText, type GeminiRecipe } from '../src/lib/prompts';
 import { transformLine } from '../src/lib/units';
 
 const full: GeminiRecipe = {
@@ -72,5 +72,11 @@ describe('prompts', () => {
     const req = pageTextPrompt({ title: 'T', url: 'https://x.test', text: 'hello' });
     expect(req.system).toContain(LINE_RULES);
     expect(JSON.stringify(req.parts)).toContain('hello');
+  });
+
+  it('photoPrompt sends the image as inline data with the line rules', () => {
+    const req = photoPrompt({ mimeType: 'image/png', data: 'AAAA' });
+    expect(req.system).toContain(LINE_RULES);
+    expect(req.parts.some((p) => 'inlineData' in p && p.inlineData.mimeType === 'image/png' && p.inlineData.data === 'AAAA')).toBe(true);
   });
 });
