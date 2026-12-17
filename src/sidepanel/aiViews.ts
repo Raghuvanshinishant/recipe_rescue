@@ -1,6 +1,7 @@
 import { el } from './dom';
 import type { AiState } from './ai';
 import { FIX_PROBLEMS } from '../lib/prompts';
+import type { VersionRequest } from '../lib/prompts';
 import type { Actions, ViewState } from './views';
 
 export interface SettingsHandlers {
@@ -137,4 +138,63 @@ export function renderFix(s: ViewState, a: Pick<Actions, 'openFix' | 'askFix' | 
         )
       : null,
   );
+}
+
+// ------------------------------------------------------------------ versions
+
+const VERSION_EMOJI = { diet: '🌱', swap: '⇄', equipment: '🍳', translate: '🌐', rewrite: '📝' } as const;
+const DIETS = ['Vegetarian', 'Vegan', 'Jain', 'Low-oil'] as const;
+
+/** "✨ Change": always shown, so a Gemini-off press can say why nothing happened. */
+export function renderChangeMenu(a: Pick<Actions, 'makeVersion'>): HTMLElement {
+  const pick = (req: VersionRequest, label: string) => el('button', { on: { click: () => a.makeVersion(req) } }, label);
+  return el(
+    'details',
+    { class: 'change-menu' },
+    el('summary', {}, '✨ Change'),
+    el(
+      'details',
+      { class: 'change-group' },
+      el('summary', {}, 'Diet'),
+      el('div', { class: 'change-items' }, ...DIETS.map((diet) => pick({ kind: 'diet', diet }, diet))),
+    ),
+    el('p', { class: 'hint' }, 'To swap an ingredient, tap ⇄ beside it.'),
+  );
+}
+
+/** Top of a version: what it is, where it came from, and the way back when the base is still open. */
+export function renderVersionBar(s: ViewState, a: Pick<Actions, 'backToOriginal'>): HTMLElement | null {
+  const v = s.recipe.variant;
+  if (!v) return null;
+  return el(
+    'div',
+    { class: 'version-bar' },
+    el('span', {}, `${VERSION_EMOJI[v.kind]} ${v.label} version`),
+    s.base ? el('button', { class: 'link', on: { click: a.backToOriginal } }, '↩ Original') : null,
+    el('p', { class: 'muted small' }, `from ${v.baseName}`),
+  );
+}
+
+export function renderSwapForm(i: number, a: Pick<Actions, 'makeVersion' | 'openSwap'>): HTMLElement {
+  const input = el('input', {
+    attrs: { type: 'text', placeholder: 'What you have instead (optional)', 'aria-label': 'What you have instead' },
+  });
+  const form = el(
+    'form',
+    {
+      class: 'swap-form',
+      on: {
+        submit: (e) => {
+          e.preventDefault();
+          const have = input.value.trim();
+          a.makeVersion(have ? { kind: 'swap', index: i, have } : { kind: 'swap', index: i });
+        },
+      },
+    },
+    input,
+    el('button', { attrs: { type: 'submit' } }, 'Swap'),
+    el('button', { class: 'link', attrs: { type: 'button' }, on: { click: () => a.openSwap(null) } }, 'Cancel'),
+  );
+  queueMicrotask(() => input.focus());
+  return form;
 }

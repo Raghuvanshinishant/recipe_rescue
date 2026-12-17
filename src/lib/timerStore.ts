@@ -20,8 +20,9 @@ export type TimerMap = Record<string, StoredTimer>;
 const STORAGE_KEY = 'timers';
 export const ALARM_PREFIX = 'timer:';
 
-export function timerKey(sourceUrl: string | undefined, stepIndex: number, minutes: number): string {
-  return `${sourceUrl ?? 'page'}#${stepIndex}:${minutes}`;
+/** `recipeId` is idOf(recipe): a base and its versions share a sourceUrl but not an id. */
+export function timerKey(recipeId: string | undefined, stepIndex: number, minutes: number): string {
+  return `${recipeId ?? 'page'}#${stepIndex}:${minutes}`;
 }
 
 export async function loadTimers(): Promise<TimerMap> {

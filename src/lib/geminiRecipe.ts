@@ -1,5 +1,7 @@
 import { GeminiError } from './gemini';
-import type { GeminiRecipe } from './prompts';
+import { allergensOf } from './allergens';
+import { idOf } from './boxModel';
+import { versionLabel, type GeminiRecipe, type VersionRequest } from './prompts';
 import type { Recipe, Variant } from './recipe';
 
 // Zero digits of the Indic and Arabic-Indic blocks; each block is ten digits long.
@@ -51,4 +53,21 @@ export function recipeFromGemini(
   if (changed.length) recipe.changed = changed;
   if (prep.length) recipe.prep = prep;
   return recipe;
+}
+
+/** The base recipe as Gemini changed it, with the variant, changed marks and carry-over rules applied. */
+export function buildVersion(base: Recipe, req: VersionRequest, g: GeminiRecipe): Recipe {
+  const variant: Variant = { kind: req.kind, label: versionLabel(base, req), baseName: base.name, baseId: idOf(base) };
+  const v = recipeFromGemini(g, { base, variant });
+  // Diet and swap change what is in the food, so the page's nutrition no longer applies.
+  if (base.nutrition && req.kind !== 'diet' && req.kind !== 'swap') v.nutrition = base.nutrition;
+  if (req.kind === 'translate') {
+    // Allergen detection only reads English: carry the base's hits across, line for line.
+    if (v.ingredients.length === base.ingredients.length) v.allergens = allergensOf(base);
+    else {
+      v.allergens = [];
+      v.allergensUnchecked = true;
+    }
+  }
+  return v;
 }

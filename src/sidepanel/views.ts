@@ -6,10 +6,12 @@ import type { Recipe, RecipeStep } from '../lib/recipe';
 import { scalableIngredient } from '../lib/scale';
 import { stepTimerMinutes } from '../lib/timers';
 import { timerKey } from '../lib/timerStore';
-import type { UnitSystem } from '../lib/units';
+import { transformLine, type UnitSystem } from '../lib/units';
 import { el } from './dom';
-import { renderFix } from './aiViews';
-import type { FixAnswer } from '../lib/prompts';
+import { renderChangeMenu, renderFix, renderSwapForm, renderVersionBar } from './aiViews';
+import { aiReady } from './ai';
+import { idOf } from '../lib/boxModel';
+import type { FixAnswer, VersionRequest } from '../lib/prompts';
 
 export interface ViewState {
   recipe: Recipe;
@@ -21,6 +23,10 @@ export interface ViewState {
   cookIndex: number;
   /** Ingredient whose "I have…" form is open. */
   scalingIndex: number | null;
+  /** Ingredient whose "swap it" form is open. */
+  swappingIndex: number | null;
+  /** The view this version was made from; ↩ Original returns to it. Absent on a base or a box-opened version. */
+  base?: ViewState;
   scaleError?: string;
   copyStatus?: 'copied' | 'failed';
   /** Detected once per recipe from the original ingredient lines. */
@@ -58,6 +64,9 @@ export interface Actions {
   openFix(): void;
   askFix(problem: string): void;
   closeFix(): void;
+  makeVersion(req: VersionRequest): void;
+  openSwap(i: number | null): void;
+  backToOriginal(): void;
   copy(): void;
   print(): void;
   focusAllergen(id: AllergenId | null): void;
@@ -81,6 +90,7 @@ export function renderCard(s: ViewState, a: Actions): Node[] {
   const saved = a.saved();
   const parts: Array<Node | null> = [
     s.origin === 'box' ? el('button', { class: 'link back', on: { click: a.backToBox } }, '← Recipe box') : null,
+    s.recipe.variant ? renderVersionBar(s, a) : null,
     renderHeader(s.recipe),
     renderControls(s, a, saved),
     saved ? renderNotes(saved, a) : null,
@@ -243,7 +253,7 @@ function renderControls(s: ViewState, a: Actions, saved: SavedInfo | undefined):
     s.shareStatus ? el('span', { class: 'muted small' }, s.shareStatus) : null,
   );
 
-  return el('div', { class: 'controls' }, el('div', { class: 'row' }, stepper, select), actions, sharing);
+  return el('div', { class: 'controls' }, el('div', { class: 'row' }, stepper, select), actions, sharing, renderChangeMenu(a));
 }
 
 function renderIngredients(s: ViewState, a: Actions): HTMLElement {
@@ -255,13 +265,27 @@ function renderIngredients(s: ViewState, a: Actions): HTMLElement {
   const items = s.recipe.ingredients.map((original, i) => {
     const scalable = scalableIngredient(original);
     const classes = [s.haveIngredient.has(i) ? 'checked' : '', focus?.ingredients.includes(i) ? 'allergen-hit' : ''];
+    const change = s.recipe.changed?.find((c) => c.index === i);
+    const wasLine = change?.was ? transformLine(change.was, s.factor, s.system) : undefined;
     const li = el(
       'li',
       { class: classes.filter(Boolean).join(' ') },
+      wasLine ? el('div', { class: 'was' }, `− ${wasLine}`) : null,
       el(
         'div',
-        { class: 'ingredient' },
-        el('label', {}, checkbox(s.haveIngredient.has(i), () => a.toggleIngredient(i)), shown[i] ?? original),
+        { class: `ingredient${change ? ' changed' : ''}` },
+        el('label', {}, checkbox(s.haveIngredient.has(i), () => a.toggleIngredient(i)), `${change ? '+ ' : ''}${shown[i] ?? original}`),
+        aiReady()
+          ? el(
+              'button',
+              {
+                class: 'icon',
+                attrs: { title: 'Make the recipe without this ingredient', 'aria-label': 'Swap this ingredient' },
+                on: { click: () => a.openSwap(s.swappingIndex === i ? null : i) },
+              },
+              '⇄',
+            )
+          : null,
         scalable
           ? el(
               'button',
@@ -276,6 +300,7 @@ function renderIngredients(s: ViewState, a: Actions): HTMLElement {
       ),
     );
     if (scalable && s.scalingIndex === i) li.append(renderScaleForm(i, scalable.amount, scalable.unitLabel, s.scaleError, a));
+    if (s.swappingIndex === i) li.append(renderSwapForm(i, a));
     return li;
   });
   return section('Ingredients', el('ul', { class: 'ingredients' }, ...items));
@@ -320,7 +345,7 @@ function renderSteps(s: ViewState, a: Actions): HTMLElement {
     items.push(
       el(
         'li',
-        { class: `step${s.doneStep.has(i) ? ' checked' : ''}` },
+        { class: `step${s.doneStep.has(i) ? ' checked' : ''}${step.changed ? ' changed' : ''}` },
         el('label', {}, checkbox(s.doneStep.has(i), () => a.toggleStep(i)), step.text),
         timerButtons(s, a, i, step),
       ),
@@ -373,7 +398,7 @@ function timerButtons(s: ViewState, a: Actions, stepIndex: number, step: RecipeS
     'div',
     { class: 'timers' },
     ...minutes.map((m) => {
-      const key = timerKey(s.recipe.sourceUrl, stepIndex, m);
+      const key = timerKey(idOf(s.recipe), stepIndex, m);
       return el(
         'button',
         { class: 'timer', attrs: { 'data-timer': key, 'data-minutes': String(m) }, on: { click: () => a.toggleTimer(stepIndex, m) } },

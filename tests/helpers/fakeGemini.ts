@@ -45,6 +45,10 @@ export function installFakeGemini() {
 
   return {
     calls,
+    /** Drops replies nobody consumed (a cancelled request leaves its answer queued). */
+    clearQueue() {
+      queue.length = 0;
+    },
     /** A successful generateContent answer whose text is the JSON of `json`. */
     reply(json: unknown) {
       queue.push({ status: 200, body: { candidates: [{ content: { parts: [{ text: JSON.stringify(json) }] }, finishReason: 'STOP' }] } });

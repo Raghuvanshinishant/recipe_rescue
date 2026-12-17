@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { GeminiError } from '../src/lib/gemini';
-import { recipeFromGemini, normaliseDigits } from '../src/lib/geminiRecipe';
-import { FIX_PROBLEMS, FIX_SCHEMA, LINE_RULES, fixPrompt, pageTextPrompt, photoPrompt, trimPageText, type GeminiRecipe } from '../src/lib/prompts';
+import { buildVersion, recipeFromGemini, normaliseDigits } from '../src/lib/geminiRecipe';
+import { displayName, idOf } from '../src/lib/boxModel';
+import { timerKey } from '../src/lib/timerStore';
+import { FIX_PROBLEMS, FIX_SCHEMA, LINE_RULES, fixPrompt, pageTextPrompt, photoPrompt, trimPageText, versionLabel, versionPrompt, RECIPE_SCHEMA, type GeminiRecipe } from '../src/lib/prompts';
 import { transformLine } from '../src/lib/units';
 
 const full: GeminiRecipe = {
@@ -102,5 +104,97 @@ describe('fixPrompt', () => {
 
   it('lists the six preset problems', () => {
     expect(FIX_PROBLEMS).toEqual(['Too salty', 'Too spicy', 'Burning / sticking', 'Too thick', 'Too runny', 'Split / curdled']);
+  });
+});
+
+describe('versions', () => {
+  const base = {
+    name: 'Butter Chicken',
+    servings: 4,
+    sourceUrl: 'https://x.test/bc',
+    image: 'https://x.test/bc.jpg',
+    ingredients: ['500 g chicken', '200 ml cream', '2 tbsp butter'],
+    steps: [{ text: 'Cook the chicken.' }, { text: 'Add the cream.' }],
+    nutrition: { calories: 400 },
+  } as unknown as import('../src/lib/recipe').Recipe;
+  const answer: GeminiRecipe = {
+    name: 'Butter Chicken',
+    servings: 4,
+    ingredients: [
+      { text: '400 g paneer', changed: true, was: '500 g chicken' },
+      { text: '200 ml cream' },
+      { text: '2 tbsp butter' },
+    ],
+    steps: [{ text: 'Cook the paneer.', changed: true }, { text: 'Add the cream.' }],
+  };
+
+  it('buildVersion diet: variant, changed lines, no nutrition, its own id', () => {
+    const v = buildVersion(base, { kind: 'diet', diet: 'Vegetarian' }, { ...answer, name: 'Butter Paneer' });
+    expect(v.variant).toEqual({ kind: 'diet', label: 'Vegetarian', baseName: 'Butter Chicken', baseId: idOf(base) });
+    expect(v.changed).toEqual([{ index: 0, was: '500 g chicken' }]);
+    expect(v.steps[0]?.changed).toBe(true);
+    expect(v.nutrition).toBeUndefined();
+    expect(v.sourceUrl).toBe('https://x.test/bc');
+    expect(v.image).toBe('https://x.test/bc.jpg');
+    expect(idOf(v)).not.toBe(idOf(base));
+    expect(displayName(v)).toBe('Butter Paneer · Vegetarian');
+  });
+
+  it('keeps nutrition for equipment, translate and rewrite; falls back to base servings', () => {
+    const noServings = { ...answer, servings: undefined };
+    for (const req of [
+      { kind: 'equipment', equipment: 'Air fryer' },
+      { kind: 'translate', language: 'हिन्दी' },
+      { kind: 'rewrite' },
+    ] as const) {
+      const v = buildVersion(base, req, noServings);
+      expect(v.nutrition).toEqual({ calories: 400 });
+      expect(v.servings).toBe(4);
+    }
+    expect(buildVersion(base, { kind: 'swap', index: 1 }, answer).nutrition).toBeUndefined();
+  });
+
+  it('labels', () => {
+    expect(versionLabel(base, { kind: 'diet', diet: 'Vegan' })).toBe('Vegan');
+    expect(versionLabel(base, { kind: 'swap', index: 1 })).toBe('Without cream');
+    expect(versionLabel(base, { kind: 'equipment', equipment: 'Air fryer' })).toBe('Air fryer');
+    expect(versionLabel(base, { kind: 'translate', language: 'हिन्दी' })).toBe('हिन्दी');
+    expect(versionLabel(base, { kind: 'rewrite' })).toBe('Step by step');
+  });
+
+  it('versionPrompt swap includes the line and what the cook has', () => {
+    const req = versionPrompt(base, { kind: 'swap', index: 1, have: 'yogurt, no cream' });
+    const sent = JSON.stringify(req.parts);
+    expect(sent).toContain('200 ml cream');
+    expect(sent).toContain('yogurt, no cream');
+    expect(req.system).toContain(LINE_RULES);
+    expect(req.schema).toBe(RECIPE_SCHEMA);
+    expect(sent).toContain('Cook the chicken.');
+  });
+
+  it('versionPrompt covers the other kinds', () => {
+    expect(JSON.stringify(versionPrompt(base, { kind: 'diet', diet: 'Jain' }).parts)).toContain('Jain');
+    expect(JSON.stringify(versionPrompt(base, { kind: 'equipment', equipment: 'Oven' }).parts)).toContain('Oven');
+    expect(JSON.stringify(versionPrompt(base, { kind: 'translate', language: 'Hindi' }).parts)).toContain('Hindi');
+    expect(JSON.stringify(versionPrompt(base, { kind: 'rewrite' }).parts)).toContain('prep');
+  });
+
+  it('a translated version carries the base allergens by line, or says unchecked', () => {
+    const baseWithMilk = { ...base, ingredients: ['500 g chicken', '200 ml cream', '2 tbsp butter'] };
+    const same = buildVersion(baseWithMilk, { kind: 'translate', language: 'हिन्दी' }, {
+      name: 'x', ingredients: [{ text: '500 g मुर्गा' }, { text: '200 ml क्रीम' }, { text: '2 tbsp मक्खन' }], steps: [{ text: 'पकाएँ' }],
+    });
+    expect(same.allergens?.some((h) => h.id === 'dairy')).toBe(true);
+    expect(same.allergensUnchecked).toBeUndefined();
+    const fewer = buildVersion(baseWithMilk, { kind: 'translate', language: 'हिन्दी' }, {
+      name: 'x', ingredients: [{ text: '500 g मुर्गा' }], steps: [{ text: 'पकाएँ' }],
+    });
+    expect(fewer.allergensUnchecked).toBe(true);
+    expect(fewer.allergens).toEqual([]);
+  });
+
+  it('timer keys differ between a base and its version for the same step and minutes', () => {
+    const v = buildVersion(base, { kind: 'diet', diet: 'Vegetarian' }, answer);
+    expect(timerKey(idOf(base), 0, 10)).not.toBe(timerKey(idOf(v), 0, 10));
   });
 });

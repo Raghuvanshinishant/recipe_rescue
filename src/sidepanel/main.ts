@@ -20,7 +20,7 @@ import {
   type TimerMap,
 } from '../lib/timerStore';
 import type { UnitSystem } from '../lib/units';
-import { ai, bindPage, cancelAi, checkKey, initAi, askFix, readPageWithGemini, readPhotoWithGemini, aiReady, setEnabled, setKey, setModels } from './ai';
+import { ai, bindPage, cancelAi, checkKey, initAi, askFix, makeVersion, readPageWithGemini, readPhotoWithGemini, aiReady, setEnabled, setKey, setModels } from './ai';
 import { renderBusy, renderPinnedBar, renderSettings } from './aiViews';
 import { renderBox, renderNav, renderShopping, type Tab } from './boxViews';
 import { el } from './dom';
@@ -59,20 +59,30 @@ function current(): ViewState | null {
   return tab === 'page' ? pageView : tab === 'box' ? boxView : null;
 }
 
-function newView(recipe: Recipe, origin: 'page' | 'box'): ViewState {
+function newView(recipe: Recipe, origin: 'page' | 'box', base?: ViewState): ViewState {
   return {
     recipe,
     origin,
+    base,
     allergens: allergensOf(recipe),
     allergenFocus: null,
-    factor: 1,
+    factor: base?.factor ?? 1, // a version keeps the scale it was made at
     system: loadSystem(),
     haveIngredient: new Set(),
     doneStep: new Set(),
     mode: 'card',
     cookIndex: 0,
     scalingIndex: null,
+    swappingIndex: null,
   };
+}
+
+/** Replaces the recipe on screen (a version, or its base coming back). */
+function setCurrent(view: ViewState): void {
+  if (tab === 'page') pageView = view;
+  else if (tab === 'box') boxView = view;
+  render();
+  window.scrollTo(0, 0);
 }
 
 // ---------------------------------------------------------------- page reading
@@ -113,6 +123,8 @@ bindPage({
     if (tab === 'page') render();
   },
   message: (title) => setPageMessage(title),
+  view: current,
+  openVersion: (version, base) => setCurrent(newView(version, base.origin, base)),
   photoSlot: () => pinGen,
   showPhoto(recipe) {
     if (pageView?.mode === 'cook') setKeepAwake(false);
@@ -409,7 +421,7 @@ const actions: Actions = {
   toggleTimer(stepIndex, minutes) {
     const view = current();
     if (!view) return;
-    const key = timerKey(view.recipe.sourceUrl, stepIndex, minutes);
+    const key = timerKey(idOf(view.recipe), stepIndex, minutes);
     if (timers[key]) {
       chrome.notifications.clear(ALARM_PREFIX + key);
       chrome.runtime.sendMessage({ type: RING_STOP, key }).catch(() => undefined);
@@ -474,6 +486,22 @@ const actions: Actions = {
     view.fix = undefined;
     cancelAi();
     render();
+  },
+
+  makeVersion(req) {
+    void makeVersion(req);
+  },
+
+  openSwap(i) {
+    const view = current();
+    if (!view) return;
+    view.swappingIndex = i;
+    render();
+  },
+
+  backToOriginal() {
+    const view = current();
+    if (view?.base) setCurrent(view.base);
   },
 
   askFix(problem) {

@@ -1,10 +1,11 @@
 import { errorMessage, GeminiError, testKey, type GeminiErrorCode, type GeminiSettings } from '../lib/gemini';
 import { DEFAULT_EMBED_MODEL, DEFAULT_TEXT_MODEL } from '../lib/gemini';
-import { loadSettings, saveSettings } from '../lib/geminiStore';
+import { cacheGet, cacheKey, cachePut, loadSettings, saveSettings } from '../lib/geminiStore';
+import { idOf } from '../lib/boxModel';
 import { assertReady, generate } from '../lib/gemini';
-import { recipeFromGemini } from '../lib/geminiRecipe';
+import { buildVersion, recipeFromGemini } from '../lib/geminiRecipe';
 import { fileToImagePart } from './image';
-import { fixPrompt, pageTextPrompt, photoPrompt, type FixAnswer, type GeminiRecipe } from '../lib/prompts';
+import { fixPrompt, pageTextPrompt, photoPrompt, versionLabel, versionPrompt, type FixAnswer, type GeminiRecipe, type VersionRequest } from '../lib/prompts';
 import type { ViewState } from './views';
 import type { Recipe } from '../lib/recipe';
 
@@ -135,6 +136,10 @@ export interface PageHooks {
   /** Puts a photo recipe in the pinned Page slot. */
   showPhoto(recipe: Recipe): void;
   message(title: string): void;
+  /** The view on screen, whichever tab it is on. */
+  view(): ViewState | null;
+  /** Puts a version on screen in place of `base`. */
+  openVersion(version: Recipe, base: ViewState): void;
 }
 
 let pageHooks: PageHooks | undefined;
@@ -215,4 +220,26 @@ export async function askFix(view: ViewState, problem: string): Promise<void> {
   if (!answer) return;
   view.fix = { stepIndex, open: true, answer };
   onChange();
+}
+
+/** Asks Gemini for a version of the recipe on screen and opens it. Cached per base recipe and request. */
+export async function makeVersion(req: VersionRequest): Promise<void> {
+  const hooks = pageHooks;
+  const baseView = hooks?.view();
+  if (!hooks || !baseView) return;
+  const base = baseView.recipe;
+  const key = cacheKey(idOf(base), 'version', JSON.stringify(req));
+  const version = await runAi(
+    versionLabel(base, req),
+    async (signal) => {
+      assertReady(ai.settings);
+      const cached = await cacheGet<GeminiRecipe>(key);
+      const g = cached ?? (await generate<GeminiRecipe>(versionPrompt(base, req), ai.settings, { signal }));
+      const built = buildVersion(base, req, g); // throws bad-answer before a bad answer is cached
+      if (!cached) await cachePut(key, g);
+      return built;
+    },
+    () => hooks.view() === baseView,
+  );
+  if (version) hooks.openVersion(version, baseView);
 }

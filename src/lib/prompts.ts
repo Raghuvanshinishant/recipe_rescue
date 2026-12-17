@@ -1,6 +1,9 @@
 import type { GenerateRequest } from './gemini';
 import { presentIngredients, presentSteps, type Presentation } from './present';
 import type { Recipe } from './recipe';
+import { parseLeadingQuantity } from './quantity';
+import { ingredientName } from './shopping';
+import { matchUnit } from './units';
 
 /** Included verbatim in every system prompt that produces a recipe. */
 export const LINE_RULES = `Write every ingredient as one line: the quantity first, in digits or a fraction like 1/2 or ½, then the unit as one of g, kg, ml, l, tsp, tbsp, cup, oz, lb, then the ingredient. Leave out the quantity only when the recipe gives none ("salt to taste").
@@ -111,5 +114,70 @@ export function fixPrompt(recipe: Recipe, p: Presentation, stepIndex: number, pr
       },
     ],
     schema: FIX_SCHEMA,
+  };
+}
+
+// ------------------------------------------------------------------ versions
+
+export type VersionRequest =
+  | { kind: 'diet'; diet: 'Vegetarian' | 'Vegan' | 'Jain' | 'Low-oil' }
+  | { kind: 'swap'; index: number; have?: string }
+  | { kind: 'equipment'; equipment: 'Air fryer' | 'Pressure cooker' | 'Instant Pot' | 'Oven' | 'Stovetop' }
+  | { kind: 'translate'; language: string }
+  | { kind: 'rewrite' };
+
+/** The ingredient's name without its quantity and unit: "200 ml cream" → "cream". */
+function nameOfLine(line: string): string {
+  const q = parseLeadingQuantity(line);
+  const unit = q ? matchUnit(q.rest) : null;
+  return ingredientName(unit ? unit.after : q ? q.rest : line) || line;
+}
+
+/** Short name of a version: 'Vegetarian', 'Without cream', 'Air fryer', 'हिन्दी', 'Step by step'. */
+export function versionLabel(base: Recipe, req: VersionRequest): string {
+  switch (req.kind) {
+    case 'diet':
+      return req.diet;
+    case 'swap':
+      return `Without ${nameOfLine(base.ingredients[req.index] ?? '')}`;
+    case 'equipment':
+      return req.equipment;
+    case 'translate':
+      return req.language;
+    case 'rewrite':
+      return 'Step by step';
+  }
+}
+
+function versionTask(base: Recipe, req: VersionRequest): string {
+  switch (req.kind) {
+    case 'diet':
+      return `Change this recipe so it is ${req.diet}. Replace only the ingredients that break that diet, and adjust any step they affect.`;
+    case 'swap': {
+      const line = base.ingredients[req.index] ?? '';
+      const have = req.have?.trim();
+      return `Make this recipe without this ingredient: "${line}".${have ? ` The cook says: "${have}". Use that where it fits.` : ' Pick the closest common substitute.'} Adjust any step the swap affects.`;
+    }
+    case 'equipment':
+      return `Rewrite this recipe to be cooked in a ${req.equipment}. Change temperatures, times and steps as needed, and set changed on every step you altered.`;
+    case 'translate':
+      return `Translate this recipe into ${req.language}. Keep the quantity and the unit abbreviation untranslated at the start of each ingredient line. Translate the name, the ingredient names and the steps. Return exactly ${base.ingredients.length} ingredient lines, one for each line below, in the same order.`;
+    case 'rewrite':
+      return 'Rewrite the method as short, clear steps, one action each, and list the preparation to do before cooking (chopping, soaking, measuring) in prep. Keep the ingredients exactly as they are. Set changed on every step you altered.';
+  }
+}
+
+/** A full recipe in RECIPE_SCHEMA. Ingredient lines that differ from the base carry changed: true and was. */
+export function versionPrompt(base: Recipe, req: VersionRequest): GenerateRequest {
+  const ingredients = base.ingredients.map((l, i) => `${i + 1}. ${l}`).join('\n');
+  const steps = base.steps.map((s, i) => `${i + 1}. ${s.text}`).join('\n');
+  return {
+    system: `You adapt a recipe. Answer with the whole adapted recipe. Mark each ingredient line you changed with changed: true and put the original line in was. Leave every other line exactly as given.\n${LINE_RULES}`,
+    parts: [
+      {
+        text: `${versionTask(base, req)}\n\nRecipe: ${base.name}${base.servings ? `\nServings: ${base.servings}` : ''}\n\nIngredients:\n${ingredients}\n\nMethod:\n${steps}`,
+      },
+    ],
+    schema: RECIPE_SCHEMA,
   };
 }

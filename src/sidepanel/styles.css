@@ -341,3 +341,15 @@ button.danger { background: #b91c1c; border-color: #b91c1c; color: #fff; font-si
 
 .pinned-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; margin-bottom: 8px; border-radius: 8px; background: #f3efe6; font-size: 13px; }
 .pinned-bar button { border: 0; background: transparent; cursor: pointer; font-size: 14px; }
+
+/* versions */
+.change-menu { margin-top: 8px; }
+.change-menu > summary, .change-group > summary { cursor: pointer; }
+.change-group { margin: 4px 0 4px 12px; }
+.change-items { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.version-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; margin-bottom: 8px; border-radius: 8px; background: rgba(120, 160, 120, 0.15); }
+.version-bar p { flex-basis: 100%; margin: 0; }
+.ingredients .was { text-decoration: line-through; opacity: 0.7; padding-left: 24px; }
+.ingredient.changed { font-weight: 600; }
+.step.changed { border-left: 3px solid rgba(120, 160, 120, 0.7); padding-left: 8px; }
+.swap-form { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 4px 24px; }

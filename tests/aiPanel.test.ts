@@ -229,3 +229,123 @@ describe('Something went wrong: dismissing', () => {
     key(document, 'Escape');
   });
 });
+
+describe('Recipe versions', () => {
+  const dalAnswer = {
+    name: 'Weeknight Dal & Rice',
+    servings: 4,
+    ingredients: [
+      { text: '1 cup toor dal' },
+      { text: '3 cups water' },
+      { text: '½ tsp turmeric' },
+      { text: '2 tbsp oil', changed: true, was: '2 tbsp ghee' },
+      { text: 'Salt to taste' },
+    ],
+    steps: [
+      { text: 'Rinse the dal until the water runs clear.' },
+      { text: 'Pressure cook with water and turmeric for 3 whistles, about 15 minutes.' },
+      { text: 'Heat oil, add the tempering and pour over the dal.', changed: true },
+    ],
+  };
+  const bar = () => app().querySelector('.version-bar')?.textContent ?? '';
+  const swapButtons = () => app().querySelectorAll('button[aria-label="Swap this ingredient"]');
+
+  it('makes a Vegan version with changed lines, and keeps the scale', async () => {
+    gemini.clearQueue();
+    await click('This page');
+    await click('+');
+    await click('+'); // 6 servings on the base
+    expect(text()).toContain('6 servings');
+    expect(bar()).toBe('');
+    gemini.reply(dalAnswer);
+    const before = gemini.calls.length;
+    await click('Vegan');
+    expect(gemini.calls.length).toBe(before + 1);
+    expect(bar()).toContain('🌱 Vegan version');
+    expect(bar()).toContain('↩ Original');
+    expect(text()).toContain('from Weeknight Dal & Rice');
+    expect(text()).toContain('− 3 tbsp ghee');
+    expect(text()).toContain('+ 3 tbsp oil'); // lines scale with the version (1.5x here)
+    expect(app().querySelectorAll('.step.changed').length).toBe(1);
+    expect(text()).toContain('6 servings'); // the version keeps the base's scale
+    expect(JSON.stringify(gemini.calls[gemini.calls.length - 1]?.body)).toContain('Vegan');
+  });
+
+  it('+ scales the version; ↩ Original returns to the base at its own scale', async () => {
+    await click('+');
+    expect(text()).toContain('7 servings');
+    await click('↩ Original');
+    expect(bar()).toBe('');
+    expect(text()).toContain('6 servings');
+    expect(text()).not.toContain('− 3 tbsp ghee');
+  });
+
+  it('the same version again is served from the cache', async () => {
+    const before = gemini.calls.length;
+    await click('Vegan');
+    expect(gemini.calls.length).toBe(before);
+    expect(bar()).toContain('🌱 Vegan version');
+  });
+
+  it('timers on the version do not share keys with the base', async () => {
+    const versionKeys = [...app().querySelectorAll('[data-timer]')].map((b) => b.getAttribute('data-timer'));
+    await click('↩ Original');
+    const baseKeys = [...app().querySelectorAll('[data-timer]')].map((b) => b.getAttribute('data-timer'));
+    expect(versionKeys.length).toBeGreaterThan(0);
+    expect(versionKeys.filter((k) => baseKeys.includes(k))).toEqual([]);
+  });
+
+  it('swaps one ingredient, with what the cook has', async () => {
+    expect(swapButtons().length).toBe(5);
+    (swapButtons()[3] as HTMLButtonElement).click(); // ghee
+    await settle();
+    const input = app().querySelector('input[aria-label="What you have instead"]') as HTMLInputElement;
+    expect(input).toBeTruthy();
+    input.value = 'only butter';
+    gemini.reply({ ...dalAnswer, ingredients: dalAnswer.ingredients.map((i) => (i.changed ? { ...i, text: '2 tbsp butter', was: '2 tbsp ghee' } : i)) });
+    await click('Swap');
+    const sent = JSON.stringify(gemini.calls[gemini.calls.length - 1]?.body);
+    expect(sent).toContain('2 tbsp ghee');
+    expect(sent).toContain('only butter');
+    expect(bar()).toContain('⇄ Without ghee version');
+    expect(text()).toContain('+ 3 tbsp butter');
+    await click('↩ Original');
+  });
+
+  it('a stacked version has the on-screen recipe as its base', async () => {
+    gemini.reply(dalAnswer);
+    await click('Vegan');
+    gemini.reply({ ...dalAnswer, name: 'Weeknight Dal & Rice' });
+    await click('Vegan'); // same label on top of a version: its own cache key, its own call
+    expect(bar()).toContain('Vegan version');
+    await click('↩ Original');
+    expect(bar()).toContain('Vegan version'); // back to the first version, not the base
+    await click('↩ Original');
+    expect(bar()).toBe('');
+  });
+
+  it('a version saved to the box lists with its base, and opens without ↩ Original', async () => {
+    await click('Vegan');
+    await click('☆ Save');
+    await click(/^Recipe box/);
+    expect(text()).toContain('Weeknight Dal & Rice · Vegan');
+    expect(text()).toContain('from Weeknight Dal & Rice');
+    await click(/Weeknight Dal & Rice · Vegan/);
+    expect(text()).toContain('from Weeknight Dal & Rice');
+    expect(bar()).toContain('🌱 Vegan version');
+    expect(bar()).not.toContain('↩ Original');
+    await click('← Recipe box');
+  });
+
+  it('with Gemini off there are no ⇄ buttons and a change shows the off sentence', async () => {
+    await click('⚙');
+    await tick(false);
+    await click('This page');
+    expect(swapButtons().length).toBe(0);
+    expect([...app().querySelectorAll('summary')].some((x) => x.textContent === '✨ Change')).toBe(true);
+    const before = gemini.calls.length;
+    await click('Vegetarian');
+    expect(gemini.calls.length).toBe(before);
+    expect(text()).toContain('Gemini is off. Turn it on in Settings.');
+  });
+});
