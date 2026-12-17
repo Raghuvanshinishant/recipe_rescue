@@ -42,6 +42,11 @@ export async function initAi(rerender: () => void): Promise<void> {
   ai.settings = await loadSettings();
 }
 
+/** Gemini is ready and the browser is online: the quiet features (tags on save, meaning search, back-fill) do nothing offline. */
+export function meaningReady(): boolean {
+  return aiReady() && navigator.onLine !== false;
+}
+
 export function aiReady(): boolean {
   return ai.settings.enabled && ai.settings.apiKey !== '';
 }
@@ -308,7 +313,12 @@ let hintHandle: ReturnType<typeof setTimeout> | undefined;
 /** Quiet background job after ☆ Save / + Shopping list: it never touches `ai.busy` or `ai.error`
  *  and never blocks saving. A failed tag call only shows a short hint on the card. */
 export async function tagAndIndex(saved: SavedRecipe): Promise<void> {
-  if (!aiReady() || tagging.has(saved.id)) return;
+  // A new save supersedes an older failure hint for the same recipe.
+  if (ai.tagHint === saved.id) {
+    ai.tagHint = undefined;
+    onChange();
+  }
+  if (!meaningReady() || tagging.has(saved.id)) return;
   const settings = ai.settings;
   tagging.add(saved.id);
   try {
@@ -343,7 +353,7 @@ const queryVectors = new Map<string, Float32Array>();
 /** Enter in the box search. `exclude` are the ids the word search already shows. */
 export async function meaningSearch(raw: string, exclude: ReadonlySet<string>): Promise<void> {
   const query = raw.trim();
-  if (!query || !aiReady()) return;
+  if (!query || !meaningReady()) return;
   const settings = ai.settings;
   const mine: NonNullable<AiState['meaning']> = { query, ids: [], pending: true };
   ai.meaning = mine;
@@ -372,7 +382,7 @@ let backfillControl: AbortController | undefined;
 
 /** Tags and indexes every saved recipe that has no embedding yet, one at a time. Stops at the first error. */
 export async function backfill(): Promise<void> {
-  if (!aiReady() || ai.backfill?.running) return;
+  if (!meaningReady() || ai.backfill?.running) return;
   const settings = ai.settings;
   const control = new AbortController();
   backfillControl = control;
@@ -381,18 +391,30 @@ export async function backfill(): Promise<void> {
   const todo = items.filter((i) => !have.has(i.id));
   const total = items.length;
   let done = total - todo.length; // already indexed counts as done
+  let skipped = 0;
   const state = { running: true, done, total } as NonNullable<AiState['backfill']>;
   ai.backfill = state;
   onChange();
   try {
     for (const item of todo) {
       if (control.signal.aborted) throw new GeminiError('aborted');
-      const tagged = await tagStep(item, settings, control.signal);
-      if (tagged) await indexStep(tagged, settings, control.signal);
-      state.done = ++done;
+      try {
+        const tagged = await tagStep(item, settings, control.signal);
+        if (tagged) await indexStep(tagged, settings, control.signal);
+        state.done = ++done;
+      } catch (e) {
+        // One unreadable answer must not wedge every later run on the same recipe.
+        if (!(e instanceof GeminiError && e.code === 'bad-answer')) throw e;
+        skipped++;
+      }
       onChange();
     }
-    ai.backfill = { running: false, done, total, message: `Done — ${total} recipe${total === 1 ? '' : 's'} indexed.` };
+    ai.backfill = {
+      running: false,
+      done,
+      total,
+      message: `Done — ${done} recipe${done === 1 ? '' : 's'} indexed${skipped ? `, ${skipped} skipped` : ''}.`,
+    };
   } catch (e) {
     const code: GeminiErrorCode = e instanceof GeminiError ? e.code : (e as Error)?.name === 'AbortError' ? 'aborted' : 'other';
     ai.backfill = {

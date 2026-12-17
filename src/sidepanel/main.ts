@@ -20,7 +20,7 @@ import {
   type TimerMap,
 } from '../lib/timerStore';
 import type { UnitSystem } from '../lib/units';
-import { ai, bindPage, cancelAi, checkKey, initAi, askFix, checkHiddenAllergens, makeVersion, tagAndIndex, meaningSearch, backfill, cancelBackfill, readPageWithGemini, readPhotoWithGemini, aiReady, setEnabled, setKey, setModels } from './ai';
+import { ai, bindPage, cancelAi, checkKey, initAi, askFix, checkHiddenAllergens, makeVersion, tagAndIndex, meaningSearch, backfill, cancelBackfill, readPageWithGemini, readPhotoWithGemini, aiReady, meaningReady, setEnabled, setKey, setModels } from './ai';
 import { renderBusy, renderPinnedBar, renderSettings } from './aiViews';
 import { renderBox, renderNav, renderShopping, type Tab } from './boxViews';
 import { filterBox } from '../lib/boxModel';
@@ -234,7 +234,7 @@ function render(): void {
       cancelBackfill,
     });
   } else if (tab === 'box') {
-    const meaning = ai.meaning && ai.meaning.query === boxQuery.trim() && aiReady() ? ai.meaning : undefined;
+    const meaning = ai.meaning && ai.meaning.query === boxQuery.trim() && meaningReady() ? ai.meaning : undefined;
     const shown = new Set(filterBox(box, boxQuery, boxTag).map((b) => b.id));
     body = renderBox({
       similar: (meaning?.ids ?? [])
@@ -243,7 +243,7 @@ function render(): void {
         .filter((b): b is SavedRecipe => b !== undefined),
       similarPending: meaning?.pending ?? false,
       similarError: meaning?.error,
-      meaningOn: aiReady(),
+      meaningOn: meaningReady(),
       searchByMeaning: () => void meaningSearch(boxQuery, shown),
       items: box,
       query: boxQuery,

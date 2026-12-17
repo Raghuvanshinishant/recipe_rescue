@@ -209,3 +209,44 @@ describe('back-fill', () => {
     expect(text()).toContain('Tag and index my saved recipes');
   });
 });
+
+describe('back-fill skips an unreadable answer', () => {
+  it('a bad-answer for one recipe is skipped and the run goes on', async () => {
+    await fake.storage.local.set({ [EMBEDDINGS_KEY]: {} });
+    await settle();
+    gemini.reply({ tags: ['a'] });
+    gemini.replyEmbeddings([[1, 0, 0]]);
+    gemini.reply({ tags: [] }); // malformed: no usable tags
+    gemini.reply({ tags: ['c'] });
+    gemini.replyEmbeddings([[0, 0, 1]]);
+    await click('Tag and index my saved recipes');
+    await settle();
+    expect(text()).toContain('Done — 2 recipes indexed, 1 skipped.');
+    expect((await loadEmbeddings(DEFAULT_EMBED_MODEL)).size).toBe(2);
+  });
+});
+
+describe('offline', () => {
+  it('meaning search and tag-on-save are off: no requests, no status, no hint', async () => {
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    try {
+      await deleteFirstFromBox();
+      const before = gemini.calls.length;
+      await click('☆ Save');
+      await settle();
+      expect(gemini.calls.length).toBe(before);
+      expect(text()).not.toContain("Couldn't tag");
+      expect(text()).toContain('★ Saved');
+
+      await click(/^Recipe box/);
+      expect(search().placeholder).not.toContain('Enter to search by meaning');
+      await typeQuery('something light');
+      await enter();
+      expect(gemini.calls.length).toBe(before);
+      expect(text()).not.toContain('Searching by meaning');
+      expect(text()).not.toContain("You're offline");
+    } finally {
+      Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
+    }
+  });
+});

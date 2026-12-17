@@ -1,5 +1,5 @@
 import { el } from './dom';
-import type { AiState } from './ai';
+import { meaningReady, type AiState } from './ai';
 import { FIX_PROBLEMS } from '../lib/prompts';
 import type { VersionRequest } from '../lib/prompts';
 import type { Actions, ViewState } from './views';
@@ -74,7 +74,7 @@ export function renderSettings(state: AiState, h: SettingsHandlers): Node[] {
 }
 
 function renderBackfill(state: AiState, h: Pick<SettingsHandlers, 'backfill' | 'cancelBackfill'>): HTMLElement | null {
-  if (!(state.settings.enabled && state.settings.apiKey !== '')) return null;
+  if (!meaningReady()) return null;
   const b = state.backfill;
   return el(
     'div',
