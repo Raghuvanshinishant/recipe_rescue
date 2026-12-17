@@ -353,3 +353,7 @@ button.danger { background: #b91c1c; border-color: #b91c1c; color: #fff; font-si
 .ingredient.changed { font-weight: 600; }
 .step.changed { border-left: 3px solid rgba(120, 160, 120, 0.7); padding-left: 8px; }
 .swap-form { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 4px 24px; }
+.other-language { display: flex; gap: 6px; margin-top: 4px; }
+.other-language[hidden] { display: none; }
+.prep, .cook-prep { padding-left: 1.2em; }
+.cook-prep { font-size: 1.15rem; line-height: 1.5; margin: 16px 0; }

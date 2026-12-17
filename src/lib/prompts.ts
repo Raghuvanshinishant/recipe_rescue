@@ -143,7 +143,7 @@ export function versionLabel(base: Recipe, req: VersionRequest): string {
     case 'equipment':
       return req.equipment;
     case 'translate':
-      return req.language;
+      return req.language === 'Hindi' ? 'हिन्दी' : req.language;
     case 'rewrite':
       return 'Step by step';
   }
@@ -180,7 +180,11 @@ function markingRule(req: VersionRequest): string {
   }
 }
 
-/** A full recipe in RECIPE_SCHEMA. Ingredient lines that differ from the base carry changed: true and was. */
+/**
+ * A full recipe in RECIPE_SCHEMA. Which lines carry marks depends on the kind (see markingRule):
+ * diet and swap mark ingredient lines with changed/was, equipment and rewrite mark steps,
+ * translate marks nothing.
+ */
 export function versionPrompt(base: Recipe, req: VersionRequest): GenerateRequest {
   const ingredients = base.ingredients.map((l, i) => `${i + 1}. ${l}`).join('\n');
   const steps = base.steps.map((s, i) => `${i + 1}. ${s.text}`).join('\n');

@@ -448,6 +448,8 @@ const actions: Actions = {
     // Resume at the first step not ticked off yet.
     const firstOpen = view.recipe.steps.findIndex((_s, i) => !view.doneStep.has(i));
     view.cookIndex = firstOpen === -1 ? 0 : firstOpen;
+    // A rewritten method starts on its preparation list, unless the cook is already part-way through.
+    if (view.recipe.prep?.length && view.cookIndex === 0) view.cookIndex = -1;
     setKeepAwake(true);
     render();
   },
@@ -466,8 +468,9 @@ const actions: Actions = {
     const view = current();
     if (!view) return;
     const last = view.recipe.steps.length - 1;
-    if (delta > 0) view.doneStep.add(view.cookIndex);
-    view.cookIndex = Math.min(last, Math.max(0, view.cookIndex + delta));
+    if (delta > 0 && view.cookIndex >= 0) view.doneStep.add(view.cookIndex);
+    const first = view.recipe.prep?.length ? -1 : 0; // -1 is the preparation screen
+    view.cookIndex = Math.min(last, Math.max(first, view.cookIndex + delta));
     view.fix = undefined;
     cancelAi(); // a fix being fetched is for the step we just left
     render();

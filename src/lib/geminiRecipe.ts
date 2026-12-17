@@ -62,6 +62,10 @@ export function buildVersion(base: Recipe, req: VersionRequest, g: GeminiRecipe)
   // Ingredient -/+ marks are for real substitutions only. Translate rewrites every line,
   // and equipment and rewrite leave the ingredients alone.
   if (req.kind !== 'diet' && req.kind !== 'swap') delete v.changed;
+  // A translation rewrites every step, so a step mark would show all of them as changed.
+  if (req.kind === 'translate') for (const step of v.steps) delete step.changed;
+  // Rewrite touches the method only: whatever the answer did to the ingredients is ignored.
+  if (req.kind === 'rewrite') v.ingredients = [...base.ingredients];
   // Diet and swap change what is in the food, so the page's nutrition no longer applies.
   if (base.nutrition && req.kind !== 'diet' && req.kind !== 'swap') v.nutrition = base.nutrition;
   if (req.kind === 'translate') {

@@ -96,6 +96,7 @@ export function renderCard(s: ViewState, a: Actions): Node[] {
     saved ? renderNotes(saved, a) : null,
     renderFacts(s, a),
     renderIngredients(s, a),
+    s.recipe.prep?.length ? renderPrep(s.recipe.prep) : null,
     renderSteps(s, a),
   ];
   return parts.filter((node): node is Node => node !== null);
@@ -181,9 +182,11 @@ function renderFacts(s: ViewState, a: Actions): HTMLElement {
     'div',
     { class: 'allergens' },
     el('p', { class: 'facts-label' }, 'Allergens'),
-    chips.length
-      ? el('div', { class: 'chips' }, ...chips)
-      : el('p', { class: 'muted small' }, 'No common allergens spotted in the ingredient names.'),
+    s.recipe.allergensUnchecked
+      ? el('p', { class: 'muted small' }, 'Allergens not checked for this language.')
+      : chips.length
+        ? el('div', { class: 'chips' }, ...chips)
+        : el('p', { class: 'muted small' }, 'No common allergens spotted in the ingredient names.'),
     s.allergens.some((h) => h.level === 'possible')
       ? el('p', { class: 'hint' }, '“?” means it often contains it — oats, hing and stock cubes can carry gluten.')
       : null,
@@ -306,6 +309,10 @@ function renderIngredients(s: ViewState, a: Actions): HTMLElement {
   return section('Ingredients', el('ul', { class: 'ingredients' }, ...items));
 }
 
+function renderPrep(prep: string[]): HTMLElement {
+  return section('Before you start', el('ul', { class: 'prep' }, ...prep.map((p) => el('li', {}, p))));
+}
+
 function renderScaleForm(i: number, amount: number, unitLabel: string, error: string | undefined, a: Actions): HTMLElement {
   const input = el('input', {
     attrs: { type: 'text', inputmode: 'decimal', placeholder: formatQuantity(amount), 'aria-label': 'Amount you have', size: '6' },
@@ -359,6 +366,7 @@ function renderSteps(s: ViewState, a: Actions): HTMLElement {
 export function renderCook(s: ViewState, a: Actions): Node[] {
   const steps = presentSteps(s.recipe, presentation(s));
   const total = steps.length;
+  if (s.cookIndex < 0 && s.recipe.prep?.length) return renderCookPrep(s, a);
   const step = steps[s.cookIndex];
   if (!step) return [el('p', { class: 'muted' }, 'This recipe has no steps.'), el('button', { on: { click: a.exitCook } }, 'Back')];
 
@@ -380,10 +388,34 @@ export function renderCook(s: ViewState, a: Actions): Node[] {
       el(
         'div',
         { class: 'cook-nav' },
-        el('button', { attrs: s.cookIndex === 0 ? { disabled: '' } : {}, on: { click: () => a.cookGo(-1) } }, '← Back'),
+        el('button', { attrs: s.cookIndex === 0 && !s.recipe.prep?.length ? { disabled: '' } : {}, on: { click: () => a.cookGo(-1) } }, '← Back'),
         el('button', { class: 'primary', on: { click: isLast ? a.exitCook : () => a.cookGo(1) } }, isLast ? 'Done ✓' : 'Next →'),
       ),
       renderFix(s, a),
+      el('p', { class: 'hint' }, 'Keys: ← → to move, Esc to exit. Screen stays on while cooking.'),
+    ),
+  ];
+}
+
+/** Step 0 of cook mode: the preparation list. No fix link here, there is nothing to go wrong yet. */
+function renderCookPrep(s: ViewState, a: Actions): Node[] {
+  return [
+    el(
+      'div',
+      { class: 'cook' },
+      el(
+        'div',
+        { class: 'cook-top' },
+        el('span', { class: 'muted' }, 'Before you start'),
+        el('button', { class: 'link', on: { click: a.exitCook } }, 'Exit ✕'),
+      ),
+      el('ul', { class: 'cook-prep' }, ...(s.recipe.prep ?? []).map((p) => el('li', {}, p))),
+      el(
+        'div',
+        { class: 'cook-nav' },
+        el('button', { attrs: { disabled: '' } }, '← Back'),
+        el('button', { class: 'primary', on: { click: () => a.cookGo(1) } }, 'Next →'),
+      ),
       el('p', { class: 'hint' }, 'Keys: ← → to move, Esc to exit. Screen stays on while cooking.'),
     ),
   ];

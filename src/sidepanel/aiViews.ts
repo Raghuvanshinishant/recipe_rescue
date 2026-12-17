@@ -144,6 +144,7 @@ export function renderFix(s: ViewState, a: Pick<Actions, 'openFix' | 'askFix' | 
 
 const VERSION_EMOJI = { diet: '🌱', swap: '⇄', equipment: '🍳', translate: '🌐', rewrite: '📝' } as const;
 const DIETS = ['Vegetarian', 'Vegan', 'Jain', 'Low-oil'] as const;
+const EQUIPMENT = ['Air fryer', 'Pressure cooker', 'Instant Pot', 'Oven', 'Stovetop'] as const;
 
 /** "✨ Change": always shown, so a Gemini-off press can say why nothing happened. */
 export function renderChangeMenu(a: Pick<Actions, 'makeVersion'>): HTMLElement {
@@ -158,8 +159,53 @@ export function renderChangeMenu(a: Pick<Actions, 'makeVersion'>): HTMLElement {
       el('summary', {}, 'Diet'),
       el('div', { class: 'change-items' }, ...DIETS.map((diet) => pick({ kind: 'diet', diet }, diet))),
     ),
+    el(
+      'details',
+      { class: 'change-group' },
+      el('summary', {}, 'Equipment'),
+      el('div', { class: 'change-items' }, ...EQUIPMENT.map((equipment) => pick({ kind: 'equipment', equipment }, equipment))),
+    ),
+    el(
+      'details',
+      { class: 'change-group' },
+      el('summary', {}, 'Translate'),
+      el(
+        'div',
+        { class: 'change-items' },
+        pick({ kind: 'translate', language: 'Hindi' }, 'हिन्दी'),
+        pick({ kind: 'translate', language: 'English' }, 'English'),
+        renderOtherLanguage(a),
+      ),
+    ),
+    pick({ kind: 'rewrite' }, 'Rewrite the method'),
     el('p', { class: 'hint' }, 'To swap an ingredient, tap ⇄ beside it.'),
   );
+}
+
+/** "Other…": a button that opens a language field; an empty field does nothing. */
+function renderOtherLanguage(a: Pick<Actions, 'makeVersion'>): HTMLElement {
+  const input = el('input', { attrs: { type: 'text', placeholder: 'Language', 'aria-label': 'Other language' } });
+  const send = () => {
+    const language = input.value.trim();
+    if (language) a.makeVersion({ kind: 'translate', language });
+  };
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      send();
+    }
+  });
+  const form = el('div', { class: 'other-language' }, input, el('button', { on: { click: send } }, 'Translate'));
+  form.hidden = true;
+  const open = el('button', {
+    on: {
+      click: () => {
+        form.hidden = !form.hidden;
+        if (!form.hidden) input.focus();
+      },
+    },
+  }, 'Other…');
+  return el('div', {}, open, form);
 }
 
 /** Top of a version: what it is, where it came from, and the way back when the base is still open. */

@@ -5,6 +5,8 @@ import { displayName, idOf } from '../src/lib/boxModel';
 import { timerKey } from '../src/lib/timerStore';
 import { FIX_PROBLEMS, FIX_SCHEMA, LINE_RULES, fixPrompt, pageTextPrompt, photoPrompt, trimPageText, versionLabel, versionPrompt, RECIPE_SCHEMA, type GeminiRecipe } from '../src/lib/prompts';
 import { transformLine } from '../src/lib/units';
+import { allergensOf } from '../src/lib/allergens';
+import { stepTimerMinutes } from '../src/lib/timers';
 
 const full: GeminiRecipe = {
   found: true,
@@ -177,6 +179,39 @@ describe('versions', () => {
     expect(JSON.stringify(versionPrompt(base, { kind: 'equipment', equipment: 'Oven' }).parts)).toContain('Oven');
     expect(JSON.stringify(versionPrompt(base, { kind: 'translate', language: 'Hindi' }).parts)).toContain('Hindi');
     expect(JSON.stringify(versionPrompt(base, { kind: 'rewrite' }).parts)).toContain('prep');
+  });
+
+  it('translate: allergens carried over, structured timers, units still convert, no step marks', () => {
+    const baseCup = { ...base, ingredients: ['1 cup milk', '200 ml cream', '2 tbsp butter'] };
+    const v = buildVersion(baseCup, { kind: 'translate', language: 'Hindi' }, {
+      name: 'x',
+      ingredients: [{ text: '1 cup दूध' }, { text: '200 ml क्रीम' }, { text: '2 tbsp मक्खन' }],
+      steps: [{ text: 'दूध को १५ मिनट पकाएँ।', timerMinutes: [15], changed: true }],
+    });
+    expect(allergensOf(v)).toEqual(allergensOf(baseCup));
+    expect(allergensOf(v).length).toBeGreaterThan(0);
+    expect(stepTimerMinutes(v.steps[0]!)).toEqual([15]);
+    expect(transformLine(v.ingredients[0]!, 2, 'metric')).toContain('ml');
+    expect(v.steps[0]?.changed).toBeUndefined();
+  });
+
+  it('rewrite: prep from the answer, ingredients copied from the base', () => {
+    const v = buildVersion(base, { kind: 'rewrite' }, {
+      name: 'x',
+      prep: ['Chop the onion'],
+      ingredients: [{ text: '999 g mystery', changed: true, was: 'x' }],
+      steps: [{ text: 'Step one.', changed: true }],
+    });
+    expect(v.prep).toEqual(['Chop the onion']);
+    expect(v.ingredients).toEqual(base.ingredients);
+    expect(v.changed).toBeUndefined();
+    expect(v.steps[0]?.changed).toBe(true);
+  });
+
+  it('equipment keeps changed steps and ignores ingredient marks', () => {
+    const v = buildVersion(base, { kind: 'equipment', equipment: 'Air fryer' }, answer);
+    expect(v.steps[0]?.changed).toBe(true);
+    expect(v.changed).toBeUndefined();
   });
 
   it('a translated version carries the base allergens by line, or says unchecked', () => {

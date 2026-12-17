@@ -349,3 +349,115 @@ describe('Recipe versions', () => {
     expect(text()).toContain('Gemini is off. Turn it on in Settings.');
   });
 });
+
+describe('Equipment, translate and rewrite', () => {
+  const baseAnswer = {
+    name: 'Weeknight Dal & Rice',
+    servings: 4,
+    ingredients: [{ text: '1 cup toor dal' }, { text: '3 cups water' }, { text: '½ tsp turmeric' }, { text: '2 tbsp ghee' }, { text: 'Salt to taste' }],
+    steps: [
+      { text: 'Rinse the dal until the water runs clear.' },
+      { text: 'Pressure cook with water and turmeric for 3 whistles, about 15 minutes.' },
+      { text: 'Heat ghee, add the tempering and pour over the dal.' },
+    ],
+  };
+  const bar = () => app().querySelector('.version-bar')?.textContent ?? '';
+  const menuItem = (label: string) => [...app().querySelectorAll('.change-menu button')].find((b) => b.textContent === label) as HTMLButtonElement;
+
+  it('turn Gemini back on and open the page', async () => {
+    await click('⚙');
+    await tick(true);
+    await click('This page');
+    while (bar()) await click('↩ Original');
+    gemini.clearQueue();
+    expect(menuItem('Air fryer')).toBeTruthy();
+    expect(menuItem('हिन्दी')).toBeTruthy();
+    expect(menuItem('English')).toBeTruthy();
+    expect(menuItem('Instant Pot')).toBeTruthy();
+    expect(menuItem('Rewrite the method')).toBeTruthy();
+  });
+
+  it('equipment: changed steps get the class, the timer shows the answer minutes', async () => {
+    gemini.reply({
+      ...baseAnswer,
+      steps: [
+        { text: 'Rinse the dal.' },
+        { text: 'Air fry the dal for 22 minutes.', changed: true, timerMinutes: [22] },
+        { text: 'Pour the tempering over.' },
+      ],
+    });
+    await click('Air fryer');
+    expect(bar()).toContain('🍳 Air fryer version');
+    expect(app().querySelectorAll('.step.changed').length).toBe(1);
+    expect(app().querySelector('.step.changed [data-timer]')?.getAttribute('data-minutes')).toBe('22');
+    await click('↩ Original');
+  });
+
+  it('translate: Hindi keeps the allergen chips and the structured timers', async () => {
+    const chipsBefore = app().querySelectorAll('.chip').length;
+    gemini.reply({
+      name: 'दाल चावल',
+      servings: 4,
+      ingredients: [{ text: '1 cup तुअर दाल' }, { text: '3 cups पानी' }, { text: '½ tsp हल्दी' }, { text: '2 tbsp घी' }, { text: 'स्वादanusार नमक' }],
+      steps: [{ text: 'दाल धोएँ।' }, { text: '१५ मिनट प्रेशर कुकर में पकाएँ।', timerMinutes: [15] }, { text: 'तड़का डालें।' }],
+    });
+    await click('हिन्दी');
+    expect(bar()).toContain('🌐 हिन्दी version');
+    expect(text()).not.toContain('Allergens not checked');
+    expect(app().querySelectorAll('.chip').length).toBe(chipsBefore);
+    expect(app().querySelector('[data-timer]')?.getAttribute('data-minutes')).toBe('15');
+    expect(JSON.stringify(gemini.calls[gemini.calls.length - 1]?.body)).toContain('Hindi');
+    await click('↩ Original');
+  });
+
+  it('translate with a different line count says allergens were not checked', async () => {
+    gemini.reply({ ...baseAnswer, ingredients: baseAnswer.ingredients.slice(0, 3) });
+    await click('English');
+    expect(text()).toContain('Allergens not checked for this language.');
+    expect(text()).not.toContain('No common allergens spotted');
+    await click('↩ Original');
+  });
+
+  it('translate Other…: an empty input does nothing, a typed language is the label', async () => {
+    const before = gemini.calls.length;
+    await click('Other…');
+    await click('Translate');
+    expect(gemini.calls.length).toBe(before);
+    const input = app().querySelector('input[aria-label="Other language"]') as HTMLInputElement;
+    input.value = 'Tamil';
+    gemini.reply(baseAnswer);
+    await click('Translate');
+    expect(gemini.calls.length).toBe(before + 1);
+    expect(JSON.stringify(gemini.calls[gemini.calls.length - 1]?.body)).toContain('Tamil');
+    expect(bar()).toContain('Tamil version');
+    await click('↩ Original');
+  });
+
+  it('rewrite: Before you start on the card, cook mode opens on the prep screen', async () => {
+    gemini.reply({
+      ...baseAnswer,
+      prep: ['Rinse the dal', 'Measure the water'],
+      ingredients: [{ text: '9 kg nonsense' }],
+      steps: [{ text: 'Cook the dal.', changed: true }, { text: 'Temper it.', changed: true }],
+    });
+    await click('Rewrite the method');
+    expect(bar()).toContain('📝 Step by step version');
+    expect(text()).toContain('Before you start');
+    expect(text()).toContain('Measure the water');
+    expect(text()).not.toContain('nonsense');
+    await click('👩‍🍳 Cook mode');
+    expect(text()).toContain('Before you start');
+    expect(text()).toContain('Rinse the dal');
+    expect(text()).not.toContain('Something went wrong?');
+    expect((button('← Back') as HTMLButtonElement).disabled).toBe(true);
+    await click('Next →');
+    expect(text()).toContain('Step 1 of 2');
+    expect(text()).toContain('Cook the dal.');
+    expect(text()).toContain('Something went wrong?');
+    await click('← Back');
+    expect(text()).toContain('Before you start');
+    await click('Exit ✕');
+    await click('↩ Original');
+    expect(text()).not.toContain('Before you start');
+  });
+});
