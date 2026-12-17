@@ -1,4 +1,5 @@
 import type { Recipe } from './recipe';
+import { removeEmbedding } from './geminiStore';
 import { EMPTY_SHOPPING, idOf, type SavedRecipe, type ShoppingState } from './boxModel';
 
 // The recipe box and shopping list in chrome.storage.local: on this computer only,
@@ -34,6 +35,7 @@ export async function updateSaved(id: string, patch: Partial<Pick<SavedRecipe, '
 
 export async function removeSaved(id: string): Promise<void> {
   await chrome.storage.local.remove(RECIPE_PREFIX + id);
+  await removeEmbedding(id);
   const shopping = await loadShopping();
   if (id in shopping.recipes) {
     const { [id]: _removed, ...rest } = shopping.recipes;
