@@ -1,4 +1,4 @@
-import { REFRESH_MESSAGE, RING_MS, RING_QUERY, RING_START, RING_STOP } from './lib/messages';
+import { PENDING_IMAGE_KEY, REFRESH_MESSAGE, RING_MS, RING_QUERY, RING_START, RING_STOP } from './lib/messages';
 import { ALARM_PREFIX, cancelTimer, loadTimers, markFired } from './lib/timerStore';
 
 // Clicking the toolbar icon does two things: it grants `activeTab` for this tab
@@ -12,6 +12,46 @@ chrome.action.onClicked.addListener((tab) => {
     // No panel listening yet: it reads the page itself when it loads.
   });
 });
+
+// Right-click an image: open the panel, find the image's box on the page, capture
+// the visible tab, and hand both to the panel through session storage.
+const MENU_ID = 'rescue-image';
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.create({ id: MENU_ID, title: 'Rescue recipe from this image', contexts: ['image'] }, () => {
+    void chrome.runtime.lastError; // already exists after an update
+  });
+});
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId !== MENU_ID || tab?.id === undefined || tab.windowId === undefined) return;
+  const { id: tabId, windowId } = tab;
+  // open() must run synchronously inside the click handler (user gesture).
+  chrome.sidePanel.open({ windowId }).catch(() => undefined);
+  void (async () => {
+    try {
+      const [found] = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: locateImage,
+        args: [info.srcUrl ?? ''],
+      });
+      const located = found?.result;
+      if (!located) return;
+      const dataUrl = await chrome.tabs.captureVisibleTab(windowId, { format: 'png' });
+      await chrome.storage.session.set({ [PENDING_IMAGE_KEY]: { dataUrl, rect: located.rect, dpr: located.dpr } });
+    } catch {
+      // Page not readable or capture refused: nothing to hand over.
+    }
+  })();
+});
+
+/** Runs in the page: must be self-contained. */
+function locateImage(srcUrl: string) {
+  const img = [...document.images].find((i) => i.currentSrc === srcUrl || i.src === srcUrl);
+  if (!img) return null;
+  img.scrollIntoView({ block: 'center', inline: 'nearest' });
+  const r = img.getBoundingClientRect();
+  return { rect: { x: r.x, y: r.y, width: r.width, height: r.height }, dpr: window.devicePixelRatio };
+}
 
 // A timer's alarm fired: notify and ring, even if the panel is closed or another
 // tab is open.

@@ -33,6 +33,7 @@
     "notifications",
     "power",
     "offscreen",
+    "contextMenus",
     "unlimitedStorage"
   ],
   "optional_host_permissions": ["https://generativelanguage.googleapis.com/*"]

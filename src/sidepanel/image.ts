@@ -36,3 +36,38 @@ export async function fileToImagePart(file: Blob): Promise<{ mimeType: string; d
   }
   return { mimeType: file.type, data: toBase64(await bytesOf(file)) };
 }
+
+function dataUrlToBlob(dataUrl: string): Blob {
+  const comma = dataUrl.indexOf(',');
+  const mime = /^data:([^;,]+)/.exec(dataUrl)?.[1] ?? 'image/png';
+  const binary = atob(dataUrl.slice(comma + 1));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+
+/** Crops a tab capture to the image's box (CSS pixels x dpr) and returns it as a Blob.
+ *  Where canvas APIs are missing (tests) or decoding fails, the uncropped capture is returned as it is. */
+export async function cropToPart(
+  dataUrl: string,
+  rect: { x: number; y: number; width: number; height: number },
+  dpr: number,
+): Promise<Blob> {
+  const whole = dataUrlToBlob(dataUrl);
+  if (typeof createImageBitmap !== 'function' || typeof OffscreenCanvas !== 'function') return whole;
+  try {
+    const bitmap = await createImageBitmap(whole);
+    // Clamp to the capture: an image taller than the viewport is cut at the edge.
+    const sx = Math.max(0, Math.round(rect.x * dpr));
+    const sy = Math.max(0, Math.round(rect.y * dpr));
+    const sw = Math.min(bitmap.width - sx, Math.round(rect.width * dpr));
+    const sh = Math.min(bitmap.height - sy, Math.round(rect.height * dpr));
+    if (sw < 1 || sh < 1) return whole;
+    const canvas = new OffscreenCanvas(sw, sh);
+    canvas.getContext('2d')?.drawImage(bitmap, sx, sy, sw, sh, 0, 0, sw, sh);
+    bitmap.close?.();
+    return await canvas.convertToBlob({ type: 'image/png' });
+  } catch {
+    return whole;
+  }
+}

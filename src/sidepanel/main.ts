@@ -2,7 +2,8 @@ import { allergensOf } from '../lib/allergens';
 import { EMPTY_SHOPPING, idOf, normaliseTag, type SavedRecipe, type ShoppingState } from '../lib/boxModel';
 import { loadBox, loadShopping, onBoxChanged, removeSaved, saveRecipe, saveShopping, updateSaved } from '../lib/boxStore';
 import { findRecipeNode } from '../lib/jsonld';
-import { REFRESH_MESSAGE, RING_STOP } from '../lib/messages';
+import { PENDING_IMAGE_KEY, REFRESH_MESSAGE, RING_STOP, type PendingImage } from '../lib/messages';
+import { cropToPart } from './image';
 import { recipeToMarkdown } from '../lib/present';
 import { normaliseRecipe, type Recipe } from '../lib/recipe';
 import { factorFromAmount } from '../lib/scale';
@@ -661,9 +662,14 @@ document.addEventListener('keydown', (e) => {
 function photoFrom(files: FileList | File[] | undefined): File | undefined {
   return files && files.length > 0 ? files[0] : undefined;
 }
+/** A photo replaces the page recipe, so it is not taken while typing in a field or cooking. */
+function photoAllowed(target: EventTarget | null): boolean {
+  if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return false;
+  return current()?.mode !== 'cook';
+}
 document.addEventListener('paste', (e) => {
   const file = photoFrom(e.clipboardData?.files);
-  if (!file || !aiReady()) return;
+  if (!file || !aiReady() || !photoAllowed(e.target)) return;
   e.preventDefault();
   void readPhotoWithGemini(file);
 });
@@ -673,9 +679,29 @@ document.addEventListener('dragover', (e) => {
 });
 document.addEventListener('drop', (e) => {
   const file = photoFrom(e.dataTransfer?.files);
-  if (!file || !aiReady()) return;
+  if (!file || !aiReady() || !photoAllowed(e.target)) return;
   e.preventDefault();
   void readPhotoWithGemini(file);
+});
+
+// Right-click on a web image: the worker leaves a capture in session storage.
+let claiming = false;
+async function takePendingImage(value: unknown): Promise<void> {
+  const pending = value as PendingImage | undefined;
+  if (!pending?.dataUrl || claiming) return;
+  // The startup read and the change event can both see the same capture: claim it once.
+  claiming = true;
+  try {
+    await chrome.storage.session.remove(PENDING_IMAGE_KEY);
+  } finally {
+    claiming = false;
+  }
+  if (current()?.mode === 'cook') return; // never replace a recipe being cooked
+  void readPhotoWithGemini(await cropToPart(pending.dataUrl, pending.rect, pending.dpr));
+}
+chrome.storage.session.onChanged.addListener((changes) => {
+  const change = changes[PENDING_IMAGE_KEY];
+  if (change?.newValue) void takePendingImage(change.newValue);
 });
 
 window.addEventListener('pagehide', () => setKeepAwake(false));
@@ -722,4 +748,6 @@ void Promise.all([loadTimers(), loadBox(), loadShopping(), initAi(render)]).then
   shopping = s;
   render();
   void readActiveTab();
+  // The panel may have been opened by the right-click itself, after the capture was stored.
+  void chrome.storage.session.get(PENDING_IMAGE_KEY).then((r) => takePendingImage(r[PENDING_IMAGE_KEY]));
 });

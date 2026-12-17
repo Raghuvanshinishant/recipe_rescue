@@ -18,3 +18,14 @@ export interface RingMessage {
   type: typeof RING_START | typeof RING_STOP;
   key: string;
 }
+
+/** chrome.storage.session key the worker writes when the user right-clicks an image. */
+export const PENDING_IMAGE_KEY = 'pendingImage';
+
+export interface PendingImage {
+  /** PNG capture of the visible tab. */
+  dataUrl: string;
+  /** The image's box in CSS pixels, relative to the viewport. */
+  rect: { x: number; y: number; width: number; height: number };
+  dpr: number;
+}
