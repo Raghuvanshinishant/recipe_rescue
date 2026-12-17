@@ -48,6 +48,8 @@ export interface SavedInfo {
   notes: string;
   tags: string[];
   inShoppingList: boolean;
+  /** Tagging with Gemini just failed: show a short hint. */
+  tagHint?: boolean;
 }
 
 export interface Actions {
@@ -144,6 +146,7 @@ function renderNotes(saved: SavedInfo, a: Actions): HTMLElement {
         ),
       ),
       tagInput,
+      saved.tagHint ? el('span', { class: 'muted small', attrs: { role: 'status' } }, "Couldn't tag") : null,
     ),
   );
 }

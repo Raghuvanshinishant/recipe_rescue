@@ -37,7 +37,15 @@ export interface BoxContext {
   tag: string | null;
   /** Recipe whose delete button has been pressed once. */
   confirmingDelete: string | null;
+  /** Recipes near the query in meaning (after Enter), not already in the word results. */
+  similar: SavedRecipe[];
+  /** Meaning search is waiting for Gemini. */
+  similarPending: boolean;
+  similarError?: string;
+  /** Gemini is on: the search box offers Enter to search by meaning. */
+  meaningOn: boolean;
   setQuery(query: string): void;
+  searchByMeaning(): void;
   setTag(tag: string | null): void;
   open(id: string): void;
   askDelete(id: string | null): void;
@@ -58,8 +66,17 @@ export function renderBox(c: BoxContext): Node[] {
 
   const search = el('input', {
     class: 'search',
-    attrs: { type: 'search', placeholder: 'Search names, notes, tags, ingredients…', 'aria-label': 'Search your recipes' },
-    on: { input: (e) => c.setQuery((e.target as HTMLInputElement).value) },
+    attrs: {
+      type: 'search',
+      placeholder: c.meaningOn ? 'Search names, notes, tags… · Enter to search by meaning' : 'Search names, notes, tags, ingredients…',
+      'aria-label': 'Search your recipes',
+    },
+    on: {
+      input: (e) => c.setQuery((e.target as HTMLInputElement).value),
+      keydown: (e) => {
+        if (e.key === 'Enter' && c.meaningOn && (e.target as HTMLInputElement).value.trim()) c.searchByMeaning();
+      },
+    },
   });
   search.value = c.query;
 
@@ -85,6 +102,11 @@ export function renderBox(c: BoxContext): Node[] {
     results.length
       ? el('ul', { class: 'box-list' }, ...results.map((item) => renderBoxItem(item, c)))
       : el('p', { class: 'muted' }, 'No saved recipe matches.'),
+    c.similarPending ? el('p', { class: 'muted small', attrs: { role: 'status' } }, 'Searching by meaning…') : null,
+    c.similarError ? el('p', { class: 'muted small', attrs: { role: 'status' } }, c.similarError) : null,
+    c.similar.length
+      ? el('section', { class: 'similar' }, el('h2', {}, 'Similar recipes'), el('ul', { class: 'box-list' }, ...c.similar.map((item) => renderBoxItem(item, c))))
+      : null,
   ];
   return parts.filter((node): node is Node => node !== null);
 }

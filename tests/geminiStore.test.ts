@@ -66,3 +66,15 @@ describe('embeddings', () => {
     expect((await loadEmbeddings('m1')).size).toBe(0);
   });
 });
+
+describe('serialised writes', () => {
+  it('two concurrent putEmbedding calls both persist', async () => {
+    await Promise.all([putEmbedding('a', 'm', [1, 2]), putEmbedding('b', 'm', [3, 4])]);
+    const got = await loadEmbeddings('m');
+    expect([...got.keys()].sort()).toEqual(['a', 'b']);
+  });
+  it('concurrent cachePut calls all persist', async () => {
+    await Promise.all([cachePut('k1', 1), cachePut('k2', 2), cachePut('k3', 3)]);
+    expect([await cacheGet('k1'), await cacheGet('k2'), await cacheGet('k3')]).toEqual([1, 2, 3]);
+  });
+});

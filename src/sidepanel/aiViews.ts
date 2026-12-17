@@ -10,6 +10,8 @@ export interface SettingsHandlers {
   setModels(text: string, embed: string): void;
   checkKey(): void;
   openKeyPage(): void;
+  backfill(): void;
+  cancelBackfill(): void;
 }
 
 export function renderSettings(state: AiState, h: SettingsHandlers): Node[] {
@@ -61,6 +63,7 @@ export function renderSettings(state: AiState, h: SettingsHandlers): Node[] {
       ),
       el('label', { class: 'field' }, 'Text model', text),
       el('label', { class: 'field' }, 'Embedding model', embed),
+      renderBackfill(state, h),
       el(
         'p',
         { class: 'note' },
@@ -68,6 +71,25 @@ export function renderSettings(state: AiState, h: SettingsHandlers): Node[] {
       ),
     ),
   ];
+}
+
+function renderBackfill(state: AiState, h: Pick<SettingsHandlers, 'backfill' | 'cancelBackfill'>): HTMLElement | null {
+  if (!(state.settings.enabled && state.settings.apiKey !== '')) return null;
+  const b = state.backfill;
+  return el(
+    'div',
+    { class: 'backfill' },
+    b?.running
+      ? el(
+          'p',
+          { class: 'small', attrs: { role: 'status' } },
+          `Indexing ${b.done} of ${b.total}…`,
+          ' · ',
+          el('button', { class: 'link', on: { click: h.cancelBackfill } }, 'Cancel'),
+        )
+      : el('button', { on: { click: h.backfill } }, 'Tag and index my saved recipes'),
+    !b?.running && b?.message ? el('p', { class: 'small', attrs: { role: 'status' } }, b.message) : null,
+  );
 }
 
 const SETTINGS_CODES = new Set(['no-key', 'off', 'bad-key', 'permission']);

@@ -232,3 +232,28 @@ export function hiddenAllergenPrompt(recipe: Recipe): GenerateRequest {
 }
 
 export interface HiddenAllergenAnswer { finds: HiddenFind[] }
+
+// ------------------------------------------------------------------ tags
+
+export const TAG_VOCABULARY: string[] = [
+  'indian', 'north indian', 'south indian', 'gujarati', 'bengali', 'punjabi', 'italian', 'chinese', 'thai', 'mexican',
+  'middle eastern', 'continental', 'baking', 'breakfast', 'lunch', 'dinner', 'snack', 'dessert', 'drink', 'side',
+  'vegetarian', 'vegan', 'jain', 'egg-free', 'gluten-free', 'quick', 'weeknight', 'weekend project',
+];
+
+export const TAG_SCHEMA = {
+  type: 'OBJECT',
+  properties: { tags: { type: 'ARRAY', items: { type: 'STRING' } } },
+  required: ['tags'],
+};
+
+export interface TagAnswer { tags: string[] }
+
+export function tagPrompt(recipe: Recipe): GenerateRequest {
+  const ingredients = recipe.ingredients.map((l) => `- ${l}`).join('\n');
+  return {
+    system: `You label a recipe so it can be found later. Give 3 to 6 short lowercase tags. Prefer tags from this list: ${TAG_VOCABULARY.join(', ')}. Add one more tag for the main ingredient (for example "paneer" or "chickpea"). Only use a diet tag (vegetarian, vegan, jain, egg-free, gluten-free) if the ingredients make it true.`,
+    parts: [{ text: `Recipe: ${recipe.name}\n\nIngredients:\n${ingredients}` }],
+    schema: TAG_SCHEMA,
+  };
+}

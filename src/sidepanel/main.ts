@@ -20,9 +20,10 @@ import {
   type TimerMap,
 } from '../lib/timerStore';
 import type { UnitSystem } from '../lib/units';
-import { ai, bindPage, cancelAi, checkKey, initAi, askFix, checkHiddenAllergens, makeVersion, readPageWithGemini, readPhotoWithGemini, aiReady, setEnabled, setKey, setModels } from './ai';
+import { ai, bindPage, cancelAi, checkKey, initAi, askFix, checkHiddenAllergens, makeVersion, tagAndIndex, meaningSearch, backfill, cancelBackfill, readPageWithGemini, readPhotoWithGemini, aiReady, setEnabled, setKey, setModels } from './ai';
 import { renderBusy, renderPinnedBar, renderSettings } from './aiViews';
 import { renderBox, renderNav, renderShopping, type Tab } from './boxViews';
+import { filterBox } from '../lib/boxModel';
 import { el } from './dom';
 import { renderCard, renderCook, type Actions, type SavedInfo, type ViewState } from './views';
 
@@ -229,9 +230,21 @@ function render(): void {
       setModels: (text, embed) => void setModels(text, embed),
       checkKey: () => void checkKey(),
       openKeyPage: () => void chrome.tabs.create({ url: 'https://aistudio.google.com/apikey' }),
+      backfill: () => void backfill(),
+      cancelBackfill,
     });
   } else if (tab === 'box') {
+    const meaning = ai.meaning && ai.meaning.query === boxQuery.trim() && aiReady() ? ai.meaning : undefined;
+    const shown = new Set(filterBox(box, boxQuery, boxTag).map((b) => b.id));
     body = renderBox({
+      similar: (meaning?.ids ?? [])
+        .filter((id) => !shown.has(id))
+        .map((id) => box.find((b) => b.id === id))
+        .filter((b): b is SavedRecipe => b !== undefined),
+      similarPending: meaning?.pending ?? false,
+      similarError: meaning?.error,
+      meaningOn: aiReady(),
+      searchByMeaning: () => void meaningSearch(boxQuery, shown),
       items: box,
       query: boxQuery,
       tag: boxTag,
@@ -551,21 +564,22 @@ const actions: Actions = {
     const view = current();
     const saved = view && savedFor(view);
     if (!saved) return undefined;
-    return { id: saved.id, notes: saved.notes, tags: saved.tags, inShoppingList: saved.id in shopping.recipes };
+    return { id: saved.id, notes: saved.notes, tags: saved.tags, inShoppingList: saved.id in shopping.recipes, tagHint: ai.tagHint === saved.id };
   },
 
   save() {
     const view = current();
-    if (view) void saveRecipe(view.recipe);
+    if (view) void saveRecipe(view.recipe).then((saved) => tagAndIndex(saved));
   },
 
   addToShoppingList() {
     const view = current();
     if (!view) return;
     const factor = view.factor;
-    void saveRecipe(view.recipe).then((saved) =>
-      saveShopping({ ...shopping, recipes: { ...shopping.recipes, [saved.id]: factor } }),
-    );
+    void saveRecipe(view.recipe).then(async (saved) => {
+      await saveShopping({ ...shopping, recipes: { ...shopping.recipes, [saved.id]: factor } });
+      void tagAndIndex(saved);
+    });
   },
 
   setNotes(notes) {

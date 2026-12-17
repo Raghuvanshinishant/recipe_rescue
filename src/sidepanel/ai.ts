@@ -1,12 +1,14 @@
-import { errorMessage, GeminiError, testKey, type GeminiErrorCode, type GeminiSettings } from '../lib/gemini';
+import { embed, errorMessage, GeminiError, testKey, type GeminiErrorCode, type GeminiSettings } from '../lib/gemini';
 import { DEFAULT_EMBED_MODEL, DEFAULT_TEXT_MODEL } from '../lib/gemini';
-import { cacheGet, cacheKey, cachePut, loadSettings, saveSettings } from '../lib/geminiStore';
-import { idOf } from '../lib/boxModel';
+import { cacheGet, cacheKey, cachePut, loadEmbeddings, loadSettings, putEmbedding, saveSettings } from '../lib/geminiStore';
+import { idOf, normaliseTag, type SavedRecipe } from '../lib/boxModel';
+import { loadBox, loadSaved, updateSaved } from '../lib/boxStore';
+import { embeddingText, rankByMeaning } from '../lib/semantic';
 import { assertReady, generate } from '../lib/gemini';
 import { buildVersion, recipeFromGemini } from '../lib/geminiRecipe';
 import { fileToImagePart } from './image';
 import { mergeHiddenAllergens, type HiddenFind } from '../lib/allergens';
-import { fixPrompt, hiddenAllergenPrompt, pageTextPrompt, photoPrompt, versionLabel, versionPrompt, type FixAnswer, type GeminiRecipe, type HiddenAllergenAnswer, type VersionRequest } from '../lib/prompts';
+import { fixPrompt, hiddenAllergenPrompt, pageTextPrompt, photoPrompt, tagPrompt, versionLabel, versionPrompt, type FixAnswer, type TagAnswer, type GeminiRecipe, type HiddenAllergenAnswer, type VersionRequest } from '../lib/prompts';
 import type { ViewState } from './views';
 import type { Recipe } from '../lib/recipe';
 
@@ -17,6 +19,12 @@ export interface AiState {
   /** Why `error` is set; the busy bar offers a Settings link for some codes. */
   errorCode?: GeminiErrorCode;
   keyStatus?: string;
+  /** Id of the saved recipe whose tagging just failed; shown for a few seconds. */
+  tagHint?: string;
+  /** Search by meaning (Enter in the box search). */
+  meaning?: { query: string; ids: string[]; pending: boolean; error?: string };
+  /** Back-fill of tags and embeddings for the saved recipes. */
+  backfill?: { running: boolean; done: number; total: number; message?: string };
 }
 
 export const GEMINI_ORIGIN = 'https://generativelanguage.googleapis.com/*';
@@ -270,4 +278,135 @@ export async function checkHiddenAllergens(view: ViewState): Promise<void> {
   view.allergens = mergeHiddenAllergens(view.allergens, finds, recipe.ingredients.length);
   view.allergensChecked = true;
   onChange();
+}
+
+// ------------------------------------------------------------------ tags and meaning
+
+/** Asks Gemini for tags, merges them into what the person already has, and stores them. */
+async function tagStep(saved: SavedRecipe, settings: GeminiSettings, signal?: AbortSignal): Promise<SavedRecipe | undefined> {
+  const g = await generate<TagAnswer>(tagPrompt(saved.recipe), settings, { signal });
+  const fresh = (Array.isArray(g?.tags) ? g.tags : []).filter((t) => typeof t === 'string').map(normaliseTag).filter(Boolean);
+  if (!fresh.length) throw new GeminiError('bad-answer', 'no tags');
+  // Read the saved copy again: the person may have added or removed tags while Gemini thought.
+  const current = await loadSaved(saved.id);
+  if (!current) return undefined; // deleted meanwhile
+  const tags = [...new Set([...current.tags, ...fresh])];
+  await updateSaved(saved.id, { tags });
+  return { ...current, tags };
+}
+
+async function indexStep(saved: SavedRecipe, settings: GeminiSettings, signal?: AbortSignal): Promise<void> {
+  const vector = (await embed([embeddingText(saved)], settings, { signal }))[0];
+  if (!vector) throw new GeminiError('bad-answer', 'no embedding');
+  if (!(await loadSaved(saved.id))) return; // deleted meanwhile: do not leave an orphan embedding
+  await putEmbedding(saved.id, settings.embedModel, vector);
+}
+
+const tagging = new Set<string>();
+let hintHandle: ReturnType<typeof setTimeout> | undefined;
+
+/** Quiet background job after ☆ Save / + Shopping list: it never touches `ai.busy` or `ai.error`
+ *  and never blocks saving. A failed tag call only shows a short hint on the card. */
+export async function tagAndIndex(saved: SavedRecipe): Promise<void> {
+  if (!aiReady() || tagging.has(saved.id)) return;
+  const settings = ai.settings;
+  tagging.add(saved.id);
+  try {
+    if ((await loadEmbeddings(settings.embedModel)).has(saved.id)) return;
+    let tagged: SavedRecipe | undefined;
+    try {
+      tagged = await tagStep(saved, settings);
+    } catch {
+      ai.tagHint = saved.id;
+      onChange();
+      clearTimeout(hintHandle);
+      hintHandle = setTimeout(() => {
+        ai.tagHint = undefined;
+        onChange();
+      }, 3000);
+      return;
+    }
+    if (!tagged) return;
+    try {
+      await indexStep(tagged, settings);
+    } catch {
+      // Not indexed yet: "Tag and index my saved recipes" in Settings picks it up.
+    }
+  } finally {
+    tagging.delete(saved.id);
+  }
+}
+
+// Query vectors for this session, so pressing Enter twice on the same words costs nothing.
+const queryVectors = new Map<string, Float32Array>();
+
+/** Enter in the box search. `exclude` are the ids the word search already shows. */
+export async function meaningSearch(raw: string, exclude: ReadonlySet<string>): Promise<void> {
+  const query = raw.trim();
+  if (!query || !aiReady()) return;
+  const settings = ai.settings;
+  const mine: NonNullable<AiState['meaning']> = { query, ids: [], pending: true };
+  ai.meaning = mine;
+  onChange();
+  try {
+    const cacheId = `${settings.embedModel}\n${query}`;
+    let vector = queryVectors.get(cacheId);
+    if (!vector) {
+      const v = (await embed([query], settings))[0];
+      if (!v) throw new GeminiError('bad-answer', 'no embedding');
+      vector = Float32Array.from(v);
+      queryVectors.set(cacheId, vector);
+    }
+    const index = await loadEmbeddings(settings.embedModel);
+    if (ai.meaning !== mine) return;
+    ai.meaning = { query, ids: rankByMeaning(vector, index, exclude), pending: false };
+  } catch (e) {
+    if (ai.meaning !== mine) return;
+    const code: GeminiErrorCode = e instanceof GeminiError ? e.code : 'other';
+    ai.meaning = { query, ids: [], pending: false, error: errorMessage(code) };
+  }
+  onChange();
+}
+
+let backfillControl: AbortController | undefined;
+
+/** Tags and indexes every saved recipe that has no embedding yet, one at a time. Stops at the first error. */
+export async function backfill(): Promise<void> {
+  if (!aiReady() || ai.backfill?.running) return;
+  const settings = ai.settings;
+  const control = new AbortController();
+  backfillControl = control;
+  const items = (await loadBox()).sort((a, b) => b.savedAt - a.savedAt);
+  const have = await loadEmbeddings(settings.embedModel);
+  const todo = items.filter((i) => !have.has(i.id));
+  const total = items.length;
+  let done = total - todo.length; // already indexed counts as done
+  const state = { running: true, done, total } as NonNullable<AiState['backfill']>;
+  ai.backfill = state;
+  onChange();
+  try {
+    for (const item of todo) {
+      if (control.signal.aborted) throw new GeminiError('aborted');
+      const tagged = await tagStep(item, settings, control.signal);
+      if (tagged) await indexStep(tagged, settings, control.signal);
+      state.done = ++done;
+      onChange();
+    }
+    ai.backfill = { running: false, done, total, message: `Done — ${total} recipe${total === 1 ? '' : 's'} indexed.` };
+  } catch (e) {
+    const code: GeminiErrorCode = e instanceof GeminiError ? e.code : (e as Error)?.name === 'AbortError' ? 'aborted' : 'other';
+    ai.backfill = {
+      running: false,
+      done,
+      total,
+      message: code === 'aborted' ? `Cancelled at ${done} of ${total}.` : `Stopped at ${done} of ${total}: ${errorMessage(code)}`,
+    };
+  } finally {
+    if (backfillControl === control) backfillControl = undefined;
+  }
+  onChange();
+}
+
+export function cancelBackfill(): void {
+  backfillControl?.abort();
 }

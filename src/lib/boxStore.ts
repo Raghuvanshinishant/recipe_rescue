@@ -16,6 +16,11 @@ export async function loadBox(): Promise<SavedRecipe[]> {
     .map(([, value]) => value as SavedRecipe);
 }
 
+export async function loadSaved(id: string): Promise<SavedRecipe | undefined> {
+  const key = RECIPE_PREFIX + id;
+  return (await chrome.storage.local.get(key))[key] as SavedRecipe | undefined;
+}
+
 export async function saveRecipe(recipe: Recipe): Promise<SavedRecipe> {
   const id = idOf(recipe);
   const key = RECIPE_PREFIX + id;

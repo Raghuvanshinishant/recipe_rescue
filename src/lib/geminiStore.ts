@@ -16,6 +16,15 @@ const DEFAULTS: GeminiSettings = {
   embedModel: DEFAULT_EMBED_MODEL,
 };
 
+// Each write below is a read-modify-write of one storage key, so two in flight lose an update.
+// They run one after another through this chain.
+let writes: Promise<unknown> = Promise.resolve();
+function serialised<T>(job: () => Promise<T>): Promise<T> {
+  const run = writes.then(job, job);
+  writes = run.catch(() => undefined);
+  return run;
+}
+
 async function read<T>(key: string): Promise<T | undefined> {
   return (await chrome.storage.local.get(key))[key] as T | undefined;
 }
@@ -47,10 +56,12 @@ export async function cacheGet<T>(key: string): Promise<T | undefined> {
   return entries.find((e) => e.k === key)?.v as T | undefined;
 }
 
-export async function cachePut(key: string, value: unknown): Promise<void> {
-  const entries = ((await read<CacheEntry[]>(CACHE_KEY)) ?? []).filter((e) => e.k !== key);
-  entries.push({ k: key, v: value });
-  await chrome.storage.local.set({ [CACHE_KEY]: entries.slice(-CACHE_LIMIT) });
+export function cachePut(key: string, value: unknown): Promise<void> {
+  return serialised(async () => {
+    const entries = ((await read<CacheEntry[]>(CACHE_KEY)) ?? []).filter((e) => e.k !== key);
+    entries.push({ k: key, v: value });
+    await chrome.storage.local.set({ [CACHE_KEY]: entries.slice(-CACHE_LIMIT) });
+  });
 }
 
 type StoredEmbeddings = Record<string, { model: string; v: string }>;
@@ -64,15 +75,19 @@ export async function loadEmbeddings(model: string): Promise<Map<string, Float32
   return out;
 }
 
-export async function putEmbedding(id: string, model: string, vector: number[]): Promise<void> {
-  const stored = (await read<StoredEmbeddings>(EMBEDDINGS_KEY)) ?? {};
-  stored[id] = { model, v: encodeVector(vector) };
-  await chrome.storage.local.set({ [EMBEDDINGS_KEY]: stored });
+export function putEmbedding(id: string, model: string, vector: number[]): Promise<void> {
+  return serialised(async () => {
+    const stored = (await read<StoredEmbeddings>(EMBEDDINGS_KEY)) ?? {};
+    stored[id] = { model, v: encodeVector(vector) };
+    await chrome.storage.local.set({ [EMBEDDINGS_KEY]: stored });
+  });
 }
 
-export async function removeEmbedding(id: string): Promise<void> {
-  const stored = await read<StoredEmbeddings>(EMBEDDINGS_KEY);
-  if (!stored || !(id in stored)) return;
-  delete stored[id];
-  await chrome.storage.local.set({ [EMBEDDINGS_KEY]: stored });
+export function removeEmbedding(id: string): Promise<void> {
+  return serialised(async () => {
+    const stored = await read<StoredEmbeddings>(EMBEDDINGS_KEY);
+    if (!stored || !(id in stored)) return;
+    delete stored[id];
+    await chrome.storage.local.set({ [EMBEDDINGS_KEY]: stored });
+  });
 }
