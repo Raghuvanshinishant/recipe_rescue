@@ -15,15 +15,6 @@ block instead of scraping the page, so it works the same on any site that publis
   (`activeTab`). The extension has no host permissions and makes no network requests unless
   you turn on Gemini (see below).
 
-| Permission | Why |
-|---|---|
-| `activeTab`, `scripting` | read the page when you click the icon |
-| `storage` | timers, recipe box, settings, Gemini key and cache |
-| `unlimitedStorage` | the recipe box plus the meaning vectors Gemini search keeps for each saved recipe |
-| `alarms`, `notifications`, `offscreen` | timers that ring when the panel is closed |
-| `power` | screen on in cook mode |
-| `contextMenus` | right-click an image → "Rescue recipe from this image" |
-| `https://generativelanguage.googleapis.com/*` (optional) | Gemini. Asked for only when you switch Gemini on; refuse and it stays off |
 - **Scaling** changes the quantity at the start of each ingredient line: `1½ cups`,
   `2-3 cloves`, `1-1/2 cups`, `400g`.
 - **Scale from one ingredient**: tap ⚖ next to an ingredient, enter how much you have
@@ -53,6 +44,16 @@ block instead of scraping the page, so it works the same on any site that publis
 - **Share** a recipe or the shopping list with the system share sheet (macOS, Windows) or
   straight to WhatsApp, formatted for it.
 
+| Permission | Why |
+|---|---|
+| `activeTab`, `scripting` | read the page when you click the icon |
+| `storage` | timers, recipe box, settings, Gemini key and cache |
+| `unlimitedStorage` | the recipe box plus the meaning vectors Gemini search keeps for each saved recipe |
+| `alarms`, `notifications`, `offscreen` | timers that ring when the panel is closed |
+| `power` | screen on in cook mode |
+| `contextMenus` | right-click an image → "Rescue recipe from this image" |
+| `https://generativelanguage.googleapis.com/*` (optional) | Gemini. Asked for only when you switch Gemini on; refuse and it stays off |
+
 ## Gemini (optional)
 
 Off by default. Turn it on in ⚙ Settings: paste a free key from
@@ -66,8 +67,8 @@ What it adds:
 - **Read with Gemini**: on a page with no recipe data, a ✨ button reads the page's text.
 - **Photo recipes**: paste (⌘V) or drop a photo of a recipe into the panel, or right-click an
   image on a page. It opens in the Page tab and stays until you press ✕ or click the toolbar icon.
-- **Something went wrong?** In cook mode: pick Too salty, Too spicy, Burning, Too thick, Too
-  runny or Split, or describe it, and get a few quick fixes for the current step.
+- **Something went wrong?** In cook mode: pick Too salty, Too spicy, Burning / sticking, Too thick, Too
+  runny or Split / curdled, or describe it, and get a few quick fixes for the current step.
 - **Diet versions**: Vegetarian, Vegan, Jain, Low-oil.
 - **Swap an ingredient**: tap ⇄ beside a line, optionally say what you have instead.
 - **Equipment versions**: Air fryer, Pressure cooker, Instant Pot, Oven, Stovetop, with times
@@ -83,7 +84,9 @@ Changed recipes open as a version with a ↩ Original button. Scaling, units, ti
 copy, print, share, the shopping list and ☆ Save all work on them.
 
 **What is sent, and when.** The recipe (or the page's text, or your photo) and what you asked
-go to Google, only when you press a ✨ button or save a recipe. Opening a page sends nothing.
+go to Google, only when you press a ✨ button, add a photo (paste, drop or right-click), press
+Enter to search by meaning, run **Tag and index my saved recipes**, or save a recipe. Opening a
+page sends nothing.
 Page text is cut to 40,000 characters and photos are shrunk before sending. With Gemini off, no
 key, or offline, everything else works as before.
 
