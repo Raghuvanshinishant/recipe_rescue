@@ -12,9 +12,18 @@ Most recipe sites publish the recipe as schema.org `Recipe` data in a
 block instead of scraping the page, so it works the same on any site that publishes it.
 
 - **Reads only when you ask.** The page is read when you click the toolbar icon
-  (`activeTab`). The extension has no host permissions and makes no network requests.
-  Other permissions: `storage` (timers), `alarms` + `notifications` (timers when the panel
-  is closed), `power` (screen on in cook mode).
+  (`activeTab`). The extension has no host permissions and makes no network requests unless
+  you turn on Gemini (see below).
+
+| Permission | Why |
+|---|---|
+| `activeTab`, `scripting` | read the page when you click the icon |
+| `storage` | timers, recipe box, settings, Gemini key and cache |
+| `unlimitedStorage` | the recipe box plus the meaning vectors Gemini search keeps for each saved recipe |
+| `alarms`, `notifications`, `offscreen` | timers that ring when the panel is closed |
+| `power` | screen on in cook mode |
+| `contextMenus` | right-click an image → "Rescue recipe from this image" |
+| `https://generativelanguage.googleapis.com/*` (optional) | Gemini. Asked for only when you switch Gemini on; refuse and it stays off |
 - **Scaling** changes the quantity at the start of each ingredient line: `1½ cups`,
   `2-3 cloves`, `1-1/2 cups`, `400g`.
 - **Scale from one ingredient**: tap ⚖ next to an ingredient, enter how much you have
@@ -44,6 +53,40 @@ block instead of scraping the page, so it works the same on any site that publis
 - **Share** a recipe or the shopping list with the system share sheet (macOS, Windows) or
   straight to WhatsApp, formatted for it.
 
+## Gemini (optional)
+
+Off by default. Turn it on in ⚙ Settings: paste a free key from
+[Google AI Studio](https://aistudio.google.com/apikey), switch **Use Gemini** on, and allow the
+Gemini host when Chrome asks. **Test key** checks it. The key is kept in `chrome.storage.local`
+on this computer. Model names are two fields in Settings (defaults `gemini-3.8-flash` and
+`gemini-embedding-2`); change them if Google renames a model.
+
+What it adds:
+
+- **Read with Gemini**: on a page with no recipe data, a ✨ button reads the page's text.
+- **Photo recipes**: paste (⌘V) or drop a photo of a recipe into the panel, or right-click an
+  image on a page. It opens in the Page tab and stays until you press ✕ or click the toolbar icon.
+- **Something went wrong?** In cook mode: pick Too salty, Too spicy, Burning, Too thick, Too
+  runny or Split, or describe it, and get a few quick fixes for the current step.
+- **Diet versions**: Vegetarian, Vegan, Jain, Low-oil.
+- **Swap an ingredient**: tap ⇄ beside a line, optionally say what you have instead.
+- **Equipment versions**: Air fryer, Pressure cooker, Instant Pot, Oven, Stovetop, with times
+  and temperatures rewritten.
+- **Translate**: हिन्दी, English, or any language you type.
+- **Rewrite the method**: a "Before you start" prep list and long steps split into short ones.
+- **Hidden allergens**: ✨ Check hidden allergens looks inside things like pesto, curry paste and
+  stock cubes. Its finds are marked ✨ and are guesses.
+- **Tags and search by meaning**: saving suggests tags; press Enter in the box search to also
+  find recipes by meaning. **Tag and index my saved recipes** in Settings back-fills old ones.
+
+Changed recipes open as a version with a ↩ Original button. Scaling, units, timers, cook mode,
+copy, print, share, the shopping list and ☆ Save all work on them.
+
+**What is sent, and when.** The recipe (or the page's text, or your photo) and what you asked
+go to Google, only when you press a ✨ button or save a recipe. Opening a page sends nothing.
+Page text is cut to 40,000 characters and photos are shrunk before sending. With Gemini off, no
+key, or offline, everything else works as before.
+
 ## Develop
 
 ```bash
@@ -64,6 +107,8 @@ sidepanel.html            side panel page
 src/background.ts         opens the panel; turns fired timer alarms into notifications
 src/sidepanel/            panel UI: main.ts (state, actions), views.ts (card + cook mode),
                           boxViews.ts (tabs, recipe box, shopping list)
+  ai.ts, aiViews.ts       Gemini actions (busy, cancel, errors) and their views, incl. Settings
+  image.ts                photo paste/drop, downscaling, cropping a right-clicked image
 offscreen.html, src/offscreen/  plays the timer alarm
 print.html, src/print/    clean print sheet
 scripts/make_icons.py     draws public/icons/*.png (no image library needed)
@@ -82,12 +127,19 @@ src/lib/                  pure logic, tested in Node
   shopping.ts             merge ingredients, aisles, list text
   share.ts                share sheet, WhatsApp text
   timerStore.ts           timers in chrome.storage.session + chrome.alarms
+  gemini.ts               Gemini client: generate, embed, typed errors, default models
+  geminiStore.ts          Gemini settings, result cache, embeddings (chrome.storage.local)
+  prompts.ts              one prompt + schema builder per Gemini feature
+  geminiRecipe.ts         Gemini's answer → the Recipe shape
+  semantic.ts             cosine ranking for search by meaning
 tests/                    vitest, with hand-written fixtures
 ```
 
-## Known limits (v1)
+## Known limits
 
-- Pages without JSON-LD recipe data show "No recipe found".
+- Pages without JSON-LD recipe data show "No recipe found" unless you use Read with Gemini.
+- Gemini-read recipes can be wrong: check quantities.
+- A translated version's shopping items aren't grouped by aisle, and don't merge with English ones.
 - Only the leading quantity is scaled: in `2 (14 oz) cans`, the 14 stays.
 - No cups ↔ grams: that needs each ingredient's density.
 - Calories only when the page publishes them; there is no estimate from ingredients.
@@ -99,7 +151,6 @@ tests/                    vitest, with hand-written fixtures
 ## Roadmap
 
 - **v1.1**: store listing, screenshots, privacy policy page.
-- **v2 (Claude, bring your own API key)**: ingredient substitutions, diet adaptations
-  (vegetarian, Jain, low-oil), cups → grams for a specific ingredient, calorie estimates for
-  pages that publish none, hidden allergens in compound ingredients, and recipes from pages
-  with no structured data.
+- **v2 (built, with Gemini and your own key)**: see "Gemini (optional)" above.
+- **Still open**: calorie estimates for pages that publish none, and cups → grams for a
+  specific ingredient.

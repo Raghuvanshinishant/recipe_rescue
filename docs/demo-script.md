@@ -30,7 +30,7 @@ About 80 seconds. Record the screen without sound; the narration is added afterw
 | 7 | 0:47–0:55 | Reopen the panel, exit cook mode. **☆ Save**. Type a note ("less chilli next time") and the tag **weeknight**. | Save it to your recipe box with your own notes and tags. It works offline too. |
 | 8 | 0:55–1:07 | **+ Shopping list**. Open the **Shopping** tab, add Recipe B from "Add from your recipe box". Point at a merged line (3 onions). Tick two items. | Add a few recipes to your shopping list. Shared ingredients merge, sorted by aisle. |
 | 9 | 1:07–1:13 | Press **WhatsApp**. WhatsApp Web opens with the formatted list. | Send it to WhatsApp in one tap. |
-| 10 | 1:13–1:20 | End card: icon, "Recipe Rescue", "Free · Nothing leaves your browser". | Recipe Rescue. Free, and nothing leaves your browser. |
+| 10 | 1:13–1:20 | End card: icon, "Recipe Rescue", "Free · Nothing leaves your browser unless you turn on Gemini". | Recipe Rescue. Free, and nothing leaves your browser unless you turn on Gemini. |
 
 Shot 6: a real timer takes at least a minute, so record the start and the ring as two clips
 and cut the wait.
@@ -58,7 +58,7 @@ Add a few recipes to your shopping list. Shared ingredients merge, sorted by ais
 
 Send it to WhatsApp in one tap.
 
-Recipe Rescue. Free, and nothing leaves your browser.
+Recipe Rescue. Free, and nothing leaves your browser unless you turn on Gemini.
 ```
 
 ## Adding the audio
