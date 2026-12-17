@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allergenSentence, allergensInLine, detectAllergens, type AllergenId } from '../src/lib/allergens';
+import { allergenSentence, allergensInLine, detectAllergens, mergeHiddenAllergens, GEMINI_ALLERGEN_NOTE, type AllergenId } from '../src/lib/allergens';
 
 const ids = (line: string) => allergensInLine(line).map((a) => (a.level === 'possible' ? `${a.id}?` : a.id));
 
@@ -102,5 +102,46 @@ describe('detectAllergens', () => {
       'Contains: Dairy, Mustard. May contain: Gluten.',
     );
     expect(allergenSentence(detectAllergens(['Salt to taste']))).toBeUndefined();
+  });
+});
+
+describe('mergeHiddenAllergens', () => {
+  const lines = ['1 cup milk', '1 cup store-bought pesto', 'salt'];
+
+  it('adds a new allergen as possible, from gemini, with the reason', () => {
+    const merged = mergeHiddenAllergens(detectAllergens(lines), [{ index: 1, allergen: 'treenut', reason: 'Pesto often has pine nuts or cashews.' }], lines.length);
+    const hit = merged.find((h) => h.id === 'treenut');
+    expect(hit).toMatchObject({ label: 'Tree nuts', level: 'possible', source: 'gemini', ingredients: [1] });
+    expect(hit?.reasons).toEqual({ 1: 'Pesto often has pine nuts or cashews.' });
+  });
+
+  it('adds a line to an existing hit without duplicating it', () => {
+    const base = detectAllergens(lines);
+    const merged = mergeHiddenAllergens(base, [{ index: 1, allergen: 'dairy', reason: 'Pesto has parmesan.' }, { index: 0, allergen: 'dairy', reason: 'again' }], lines.length);
+    expect(merged.filter((h) => h.id === 'dairy').length).toBe(1);
+    const dairy = merged.find((h) => h.id === 'dairy');
+    expect(dairy?.ingredients).toEqual([0, 1]);
+    expect(dairy?.level).toBe('contains');
+    expect(dairy?.source).toBeUndefined();
+    expect(dairy?.reasons?.[1]).toBe('Pesto has parmesan.');
+    expect(base.find((h) => h.id === 'dairy')?.ingredients).toEqual([0]); // input untouched
+  });
+
+  it('drops out-of-range and malformed finds, and keeps the usual order', () => {
+    const merged = mergeHiddenAllergens(
+      detectAllergens(lines),
+      [
+        { index: 9, allergen: 'soy', reason: 'x' },
+        { index: -1, allergen: 'soy', reason: 'x' },
+        { index: 1, allergen: 'nope' as AllergenId, reason: 'x' },
+        { index: 1, allergen: 'gluten', reason: 'Some pesto has bread.' },
+      ],
+      lines.length,
+    );
+    expect(merged.map((h) => h.id)).toEqual(['dairy', 'gluten']);
+  });
+
+  it('has a note for the ✨ chips', () => {
+    expect(GEMINI_ALLERGEN_NOTE).toContain('✨');
   });
 });

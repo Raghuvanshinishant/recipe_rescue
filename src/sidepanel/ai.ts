@@ -5,7 +5,8 @@ import { idOf } from '../lib/boxModel';
 import { assertReady, generate } from '../lib/gemini';
 import { buildVersion, recipeFromGemini } from '../lib/geminiRecipe';
 import { fileToImagePart } from './image';
-import { fixPrompt, pageTextPrompt, photoPrompt, versionLabel, versionPrompt, type FixAnswer, type GeminiRecipe, type VersionRequest } from '../lib/prompts';
+import { mergeHiddenAllergens, type HiddenFind } from '../lib/allergens';
+import { fixPrompt, hiddenAllergenPrompt, pageTextPrompt, photoPrompt, versionLabel, versionPrompt, type FixAnswer, type GeminiRecipe, type HiddenAllergenAnswer, type VersionRequest } from '../lib/prompts';
 import type { ViewState } from './views';
 import type { Recipe } from '../lib/recipe';
 
@@ -242,4 +243,31 @@ export async function makeVersion(req: VersionRequest): Promise<void> {
     () => hooks.view() === baseView,
   );
   if (version) hooks.openVersion(version, baseView);
+}
+
+/** Asks Gemini for allergens inside compound ingredients and merges them into the view's chips.
+ *  Cached per recipe; the merged hits live in the view only, never in the saved recipe. */
+export async function checkHiddenAllergens(view: ViewState): Promise<void> {
+  const hooks = pageHooks;
+  if (!hooks) return;
+  const recipe = view.recipe;
+  const key = cacheKey(idOf(recipe), 'allergens');
+  const finds = await runAi(
+    'Checking for hidden allergens',
+    async (signal) => {
+      assertReady(ai.settings);
+      const cached = await cacheGet<HiddenFind[]>(key);
+      if (cached) return cached;
+      const g = await generate<HiddenAllergenAnswer>(hiddenAllergenPrompt(recipe), ai.settings, { signal });
+      if (!g || !Array.isArray(g.finds)) throw new GeminiError('bad-answer', 'no finds list');
+      const clean = g.finds.filter((f) => f && typeof f.reason === 'string' && typeof f.index === 'number');
+      await cachePut(key, clean);
+      return clean;
+    },
+    () => hooks.view() === view,
+  );
+  if (!finds) return;
+  view.allergens = mergeHiddenAllergens(view.allergens, finds, recipe.ingredients.length);
+  view.allergensChecked = true;
+  onChange();
 }

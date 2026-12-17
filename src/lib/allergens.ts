@@ -150,6 +150,7 @@ const RULES: Rule[] = [
 ];
 
 const ORDER = new Map(RULES.map((rule, i) => [rule.id, i]));
+export const ALLERGEN_IDS: readonly AllergenId[] = RULES.map((rule) => rule.id);
 const TAIL = String.raw`(?:\s+[a-z-]+){0,3}`; // the words a "-free" or "vegan" qualifies
 
 /** Allergens in one ingredient line. */
@@ -190,7 +191,33 @@ export function detectAllergens(ingredients: readonly string[]): AllergenHit[] {
       level: hit.level,
       ingredients: [...hit.contains, ...hit.possible],
     }))
-    .sort((a, b) => levelRank(a.level) - levelRank(b.level) || (ORDER.get(a.id) ?? 0) - (ORDER.get(b.id) ?? 0));
+    .sort(byLevelThenOrder);
+}
+
+function byLevelThenOrder(a: AllergenHit, b: AllergenHit): number {
+  return levelRank(a.level) - levelRank(b.level) || (ORDER.get(a.id) ?? 0) - (ORDER.get(b.id) ?? 0);
+}
+
+/** One allergen Gemini found inside a compound ingredient. `index` is the 0-based ingredient line. */
+export interface HiddenFind { index: number; allergen: AllergenId; reason: string }
+
+/** Folds Gemini's finds into the name-based hits. Does not mutate `hits`.
+ *  A find for an allergen already present adds its line (if new) and reason; a new allergen
+ *  becomes a `possible` hit from gemini. Finds outside 0..lineCount-1 or with an unknown allergen are dropped. */
+export function mergeHiddenAllergens(hits: readonly AllergenHit[], finds: readonly HiddenFind[], lineCount: number): AllergenHit[] {
+  const merged = new Map<AllergenId, AllergenHit>(
+    hits.map((h) => [h.id, { ...h, ingredients: [...h.ingredients], reasons: h.reasons ? { ...h.reasons } : undefined }]),
+  );
+  for (const f of finds) {
+    if (!Number.isInteger(f.index) || f.index < 0 || f.index >= lineCount) continue;
+    const rule = RULES[ORDER.get(f.allergen) ?? -1];
+    if (!rule || typeof f.reason !== 'string') continue;
+    const hit = merged.get(f.allergen) ?? { id: f.allergen, label: rule.label, level: 'possible' as const, ingredients: [], source: 'gemini' as const };
+    if (!hit.ingredients.includes(f.index)) hit.ingredients.push(f.index);
+    hit.reasons = { ...hit.reasons, [f.index]: f.reason.trim() };
+    merged.set(f.allergen, hit);
+  }
+  return [...merged.values()].sort(byLevelThenOrder);
 }
 
 /** A translated version carries its base's hits; otherwise detect from the ingredients. */
@@ -211,6 +238,8 @@ export function allergenSentence(hits: readonly AllergenHit[]): string | undefin
 
 export const ALLERGEN_DISCLAIMER =
   'Spotted from ingredient names, not a guarantee. Check the labels of packaged ingredients.';
+
+export const GEMINI_ALLERGEN_NOTE = "✨ marks allergens Gemini found inside compound ingredients. Gemini's checks are guesses too.";
 
 function levelRank(level: AllergenLevel): number {
   return level === 'contains' ? 0 : 1;

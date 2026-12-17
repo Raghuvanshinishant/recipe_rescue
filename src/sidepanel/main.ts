@@ -20,7 +20,7 @@ import {
   type TimerMap,
 } from '../lib/timerStore';
 import type { UnitSystem } from '../lib/units';
-import { ai, bindPage, cancelAi, checkKey, initAi, askFix, makeVersion, readPageWithGemini, readPhotoWithGemini, aiReady, setEnabled, setKey, setModels } from './ai';
+import { ai, bindPage, cancelAi, checkKey, initAi, askFix, checkHiddenAllergens, makeVersion, readPageWithGemini, readPhotoWithGemini, aiReady, setEnabled, setKey, setModels } from './ai';
 import { renderBusy, renderPinnedBar, renderSettings } from './aiViews';
 import { renderBox, renderNav, renderShopping, type Tab } from './boxViews';
 import { el } from './dom';
@@ -493,6 +493,11 @@ const actions: Actions = {
 
   makeVersion(req) {
     void makeVersion(req);
+  },
+
+  checkHiddenAllergens() {
+    const view = current();
+    if (view) void checkHiddenAllergens(view);
   },
 
   openSwap(i) {

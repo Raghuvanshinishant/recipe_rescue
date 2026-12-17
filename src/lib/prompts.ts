@@ -1,3 +1,4 @@
+import { ALLERGEN_IDS, type HiddenFind } from './allergens';
 import type { GenerateRequest } from './gemini';
 import { presentIngredients, presentSteps, type Presentation } from './present';
 import type { Recipe } from './recipe';
@@ -198,3 +199,36 @@ export function versionPrompt(base: Recipe, req: VersionRequest): GenerateReques
     schema: RECIPE_SCHEMA,
   };
 }
+
+// ------------------------------------------------------------------ hidden allergens
+
+export const HIDDEN_ALLERGEN_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    finds: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          index: { type: 'NUMBER' },
+          allergen: { type: 'STRING', enum: [...ALLERGEN_IDS] },
+          reason: { type: 'STRING' },
+        },
+        required: ['index', 'allergen', 'reason'],
+      },
+    },
+  },
+  required: ['finds'],
+};
+
+export function hiddenAllergenPrompt(recipe: Recipe): GenerateRequest {
+  const lines = recipe.ingredients.map((l, i) => `${i}. ${l}`).join('\n');
+  return {
+    system:
+      'You check a recipe for allergens hidden inside compound or packaged ingredients, such as store-bought pesto (pine nuts, cheese), Worcestershire sauce (fish), curry paste (shrimp), stock cubes (celery, gluten), mayonnaise (egg). Only report an allergen that the ingredient\'s name does not already state and that a typical version of it commonly contains. Use the allergen ids you are given. Give the ingredient line number exactly as listed (the numbering starts at 0) and a short reason. If there are none, return an empty finds list. Do not guess beyond what the ingredient commonly contains.',
+    parts: [{ text: `Recipe: ${recipe.name}\n\nIngredients (line number first):\n${lines}` }],
+    schema: HIDDEN_ALLERGEN_SCHEMA,
+  };
+}
+
+export interface HiddenAllergenAnswer { finds: HiddenFind[] }

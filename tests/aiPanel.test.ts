@@ -461,3 +461,56 @@ describe('Equipment, translate and rewrite', () => {
     expect(text()).not.toContain('Before you start');
   });
 });
+
+describe('Hidden allergens', () => {
+  const answer = {
+    name: 'Weeknight Dal & Rice',
+    servings: 4,
+    ingredients: [{ text: '1 cup toor dal' }, { text: '3 cups water' }, { text: '1 cup store-bought pesto' }, { text: '2 tbsp ghee' }, { text: 'Salt to taste' }],
+    steps: [{ text: 'Rinse the dal.' }],
+  };
+  const bar = () => app().querySelector('.version-bar')?.textContent ?? '';
+
+  it('with Gemini off the button shows the off sentence and sends nothing', async () => {
+    await click('⚙');
+    await tick(false);
+    await click('This page');
+    while (bar()) await click('↩ Original');
+    const before = gemini.calls.length;
+    await click('✨ Check hidden allergens');
+    expect(gemini.calls.length).toBe(before);
+    expect(text()).toContain('Gemini is off');
+  });
+
+  it('press the button: a ✨ chip and the note appear; the same recipe again does not fetch', async () => {
+    await click('⚙');
+    await tick(true);
+    await click('This page');
+    gemini.clearQueue();
+    expect(text()).not.toContain('marks allergens Gemini found');
+    // the page's recipe has no pesto line, so ask about index 1 and a bad index
+    gemini.reply({ finds: [{ index: 1, allergen: 'treenut', reason: 'Often has pine nuts.' }, { index: 99, allergen: 'soy', reason: 'nope' }] });
+    await click('✨ Check hidden allergens');
+    const chip = [...app().querySelectorAll('.chip')].find((c) => c.textContent?.startsWith('✨'));
+    expect(chip?.textContent).toBe('✨ Tree nuts?');
+    expect(chip?.getAttribute('title')).toContain('Often has pine nuts.');
+    expect(text()).toContain("✨ marks allergens Gemini found inside compound ingredients. Gemini's checks are guesses too.");
+    expect(text()).toContain('Checked with Gemini');
+    expect(text()).not.toContain('Soy');
+    const sent = JSON.stringify(gemini.calls[gemini.calls.length - 1]?.body);
+    expect(sent).toContain('treenut');
+  });
+
+  it('a fresh view of the same recipe re-merges from the cache with no fetch', async () => {
+    gemini.clearQueue();
+    fake.scripting.executeScript.mockResolvedValueOnce([{ result: { url: 'https://example.com/dal#again', blocks: [yoastGraph] } }]);
+    (fake.tabs.onActivated as unknown as { fire(x: unknown): void }).fire({});
+    await settle();
+    expect(text()).not.toContain('Checked with Gemini');
+    const before = gemini.calls.length;
+    await click('✨ Check hidden allergens');
+    expect(gemini.calls.length).toBe(before);
+    expect(text()).toContain('Checked with Gemini');
+    expect([...app().querySelectorAll('.chip')].some((c) => c.textContent === '✨ Tree nuts?')).toBe(true);
+  });
+});

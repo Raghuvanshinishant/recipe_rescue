@@ -1,4 +1,4 @@
-import { ALLERGEN_DISCLAIMER, type AllergenHit, type AllergenId } from '../lib/allergens';
+import { ALLERGEN_DISCLAIMER, GEMINI_ALLERGEN_NOTE, type AllergenHit, type AllergenId } from '../lib/allergens';
 import { nutritionFacts } from '../lib/nutrition';
 import { formatQuantity } from '../lib/quantity';
 import { caloriesLine, presentIngredients, presentSteps, servingsLabel, timesLine, type Presentation } from '../lib/present';
@@ -33,6 +33,8 @@ export interface ViewState {
   allergens: AllergenHit[];
   /** Allergen chip that is highlighting its ingredients. */
   allergenFocus: AllergenId | null;
+  /** True once Gemini's hidden-allergen finds are merged into `allergens`. */
+  allergensChecked?: boolean;
   /** Where the recipe came from: the open page, or the recipe box (offline). */
   origin: 'page' | 'box';
   shareStatus?: string;
@@ -70,6 +72,7 @@ export interface Actions {
   copy(): void;
   print(): void;
   focusAllergen(id: AllergenId | null): void;
+  checkHiddenAllergens(): void;
   saved(): SavedInfo | undefined;
   save(): void;
   addToShoppingList(): void;
@@ -167,14 +170,16 @@ function renderFacts(s: ViewState, a: Actions): HTMLElement {
   const chips = s.allergens.map((hit) => {
     const focused = s.allergenFocus === hit.id;
     const lines = hit.ingredients.map((i) => s.recipe.ingredients[i]).filter(Boolean).join('\n');
+    const reasons = Object.values(hit.reasons ?? {}).join('\n');
+    const gemini = hit.source === 'gemini';
     return el(
       'button',
       {
         class: `chip ${hit.level}${focused ? ' focused' : ''}`,
-        attrs: { 'aria-pressed': String(focused), title: `Found in:\n${lines}` },
+        attrs: { 'aria-pressed': String(focused), title: `Found in:\n${lines}${reasons ? `\n\n✨ ${reasons}` : ''}` },
         on: { click: () => a.focusAllergen(focused ? null : hit.id) },
       },
-      hit.level === 'possible' ? `${hit.label}?` : hit.label,
+      `${gemini ? '✨ ' : ''}${hit.level === 'possible' ? `${hit.label}?` : hit.label}`,
     );
   });
 
@@ -190,7 +195,20 @@ function renderFacts(s: ViewState, a: Actions): HTMLElement {
     s.allergens.some((h) => h.level === 'possible')
       ? el('p', { class: 'hint' }, '“?” means it often contains it — oats, hing and stock cubes can carry gluten.')
       : null,
+    s.allergens.some((h) => h.source === 'gemini') ? el('p', { class: 'hint' }, GEMINI_ALLERGEN_NOTE) : null,
     el('p', { class: 'hint' }, ALLERGEN_DISCLAIMER),
+    // The carried hits of a translated version can't be matched to its lines, so no check there.
+    s.recipe.allergensUnchecked
+      ? null
+      : el(
+          'button',
+          {
+            class: 'link',
+            attrs: s.allergensChecked ? { disabled: '' } : {},
+            on: { click: () => a.checkHiddenAllergens() },
+          },
+          s.allergensChecked ? 'Checked with Gemini' : '✨ Check hidden allergens',
+        ),
   );
 
   return el('section', { class: 'facts' }, el('h2', {}, 'At a glance'), nutritionBlock, allergenBlock);
