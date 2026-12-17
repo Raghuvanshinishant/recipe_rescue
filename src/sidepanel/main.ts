@@ -19,6 +19,8 @@ import {
   type TimerMap,
 } from '../lib/timerStore';
 import type { UnitSystem } from '../lib/units';
+import { ai, cancelAi, checkKey, initAi, setEnabled, setKey, setModels } from './ai';
+import { renderBusy, renderSettings } from './aiViews';
 import { renderBox, renderNav, renderShopping, type Tab } from './boxViews';
 import { el } from './dom';
 import { renderCard, renderCook, type Actions, type SavedInfo, type ViewState } from './views';
@@ -144,6 +146,14 @@ function render(): void {
     body = cooking ? renderCook(view, actions) : renderCard(view, actions);
   } else if (tab === 'page') {
     body = [el('section', { class: 'empty' }, el('h1', {}, pageMessage.title), pageMessage.detail ? el('p', {}, pageMessage.detail) : null)];
+  } else if (tab === 'settings') {
+    body = renderSettings(ai, {
+      setEnabled: (on) => void setEnabled(on),
+      setKey: (key) => void setKey(key),
+      setModels: (text, embed) => void setModels(text, embed),
+      checkKey: () => void checkKey(),
+      openKeyPage: () => void chrome.tabs.create({ url: 'https://aistudio.google.com/apikey' }),
+    });
   } else if (tab === 'box') {
     body = renderBox({
       items: box,
@@ -201,7 +211,8 @@ function render(): void {
     });
   }
 
-  app.replaceChildren(...[nav, ...body].filter((n): n is Node => n !== null));
+  const busy = cooking ? null : renderBusy(ai, cancelAi, () => goTo('settings'));
+  app.replaceChildren(...[nav, busy, ...body].filter((n): n is Node => n !== null));
   syncTicker();
 }
 
@@ -614,7 +625,7 @@ onBoxChanged(() => {
 });
 
 render();
-void Promise.all([loadTimers(), loadBox(), loadShopping()]).then(([t, b, s]) => {
+void Promise.all([loadTimers(), loadBox(), loadShopping(), initAi(render)]).then(([t, b, s]) => {
   timers = t;
   box = b;
   shopping = s;

@@ -1,0 +1,114 @@
+import { errorMessage, GeminiError, testKey, type GeminiErrorCode, type GeminiSettings } from '../lib/gemini';
+import { DEFAULT_EMBED_MODEL, DEFAULT_TEXT_MODEL } from '../lib/gemini';
+import { loadSettings, saveSettings } from '../lib/geminiStore';
+
+export interface AiState {
+  settings: GeminiSettings;
+  busy?: { label: string; token: number };
+  error?: string;
+  /** Why `error` is set; the busy bar offers a Settings link for some codes. */
+  errorCode?: GeminiErrorCode;
+  keyStatus?: string;
+}
+
+export const GEMINI_ORIGIN = 'https://generativelanguage.googleapis.com/*';
+
+export const ai: AiState = {
+  settings: { enabled: false, apiKey: '', textModel: DEFAULT_TEXT_MODEL, embedModel: DEFAULT_EMBED_MODEL },
+};
+
+let onChange: () => void = () => undefined;
+let counter = 0;
+let controller: AbortController | undefined;
+
+export async function initAi(rerender: () => void): Promise<void> {
+  onChange = rerender;
+  ai.settings = await loadSettings();
+}
+
+export function aiReady(): boolean {
+  return ai.settings.enabled && ai.settings.apiKey !== '';
+}
+
+/** Runs one Gemini job. A newer runAi or cancelAi() aborts the older; its result is discarded.
+ *  `stillValid` is checked after the await: false → result dropped silently.
+ *  Resolves to undefined when dropped, cancelled or failed (then `ai.error` says why). */
+export async function runAi<T>(
+  label: string,
+  job: (signal: AbortSignal) => Promise<T>,
+  stillValid: () => boolean,
+): Promise<T | undefined> {
+  controller?.abort();
+  const mine = new AbortController();
+  controller = mine;
+  const token = ++counter;
+  ai.busy = { label, token };
+  ai.error = undefined;
+  ai.errorCode = undefined;
+  onChange();
+  try {
+    const result = await job(mine.signal);
+    if (token !== counter || !stillValid()) return undefined;
+    return result;
+  } catch (e) {
+    if (token !== counter || !stillValid()) return undefined;
+    const code: GeminiErrorCode = e instanceof GeminiError ? e.code : (e as Error)?.name === 'AbortError' ? 'aborted' : 'other';
+    if (code === 'aborted') return undefined;
+    ai.error = errorMessage(code);
+    ai.errorCode = code;
+    return undefined;
+  } finally {
+    if (token === counter) {
+      ai.busy = undefined;
+      controller = undefined;
+      onChange();
+    }
+  }
+}
+
+export function cancelAi(): void {
+  counter++;
+  controller?.abort();
+  controller = undefined;
+  ai.busy = undefined;
+  onChange();
+}
+
+/** Call straight from the click handler: chrome.permissions.request needs the user gesture. */
+export async function setEnabled(on: boolean): Promise<void> {
+  ai.keyStatus = undefined;
+  let granted = false;
+  if (on) {
+    try {
+      granted = await chrome.permissions.request({ origins: [GEMINI_ORIGIN] });
+    } catch {
+      granted = false;
+    }
+    if (!granted) ai.keyStatus = errorMessage('permission');
+  }
+  ai.settings = await saveSettings({ enabled: on && granted });
+  onChange();
+}
+
+// setKey and setModels update state without re-rendering: they fire on `change`, which
+// happens as the person clicks "Test key"; replacing the button then would swallow the click.
+export async function setKey(key: string): Promise<void> {
+  ai.settings = await saveSettings({ apiKey: key });
+  ai.keyStatus = undefined;
+}
+
+export async function setModels(text: string, embed: string): Promise<void> {
+  ai.settings = await saveSettings({ textModel: text, embedModel: embed });
+}
+
+export async function checkKey(): Promise<void> {
+  ai.keyStatus = 'Checking…';
+  onChange();
+  try {
+    await testKey({ ...ai.settings, enabled: true });
+    ai.keyStatus = '✓ Key works';
+  } catch (e) {
+    ai.keyStatus = errorMessage(e instanceof GeminiError ? e.code : 'other');
+  }
+  onChange();
+}

@@ -316,3 +316,25 @@ button.danger { background: #b91c1c; border-color: #b91c1c; color: #fff; font-si
 }
 .add-recipes { margin-top: 10px; }
 .add-recipes summary { cursor: pointer; color: var(--accent); font-size: 0.9rem; }
+
+/* ------------------------------------------------------------ Gemini settings */
+
+.tab-settings { flex: 0 0 auto; }
+.ai-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 0.85rem;
+}
+.ai-bar.error { color: var(--fg); border-color: var(--accent); }
+.settings label.field { display: block; margin-top: 12px; font-weight: 600; font-size: 0.9rem; }
+.settings label.field input[type='text'],
+.settings label.field input[type='password'] { display: block; width: 100%; margin-top: 4px; box-sizing: border-box; }
+.settings .switch { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-weight: 600; }
+.settings .note { color: var(--muted); font-size: 0.8rem; margin-top: 14px; }
+.settings .key-status { margin-left: 8px; font-size: 0.85rem; }

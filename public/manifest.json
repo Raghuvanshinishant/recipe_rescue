@@ -32,6 +32,8 @@
     "alarms",
     "notifications",
     "power",
-    "offscreen"
-  ]
+    "offscreen",
+    "unlimitedStorage"
+  ],
+  "optional_host_permissions": ["https://generativelanguage.googleapis.com/*"]
 }

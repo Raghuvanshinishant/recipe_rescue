@@ -61,6 +61,7 @@ export function installFakeChrome(pageBlocks: string[], pageUrl: string) {
     },
     notifications: { clear: vi.fn() },
     alarms: { create: vi.fn(async () => undefined), clear: vi.fn(async () => true) },
+    permissions: { request: vi.fn(async (_p?: unknown) => true), contains: vi.fn(async (_p?: unknown) => true) },
     power: { requestKeepAwake: vi.fn(), releaseKeepAwake: vi.fn() },
   };
   (globalThis as unknown as { chrome: unknown }).chrome = fake;

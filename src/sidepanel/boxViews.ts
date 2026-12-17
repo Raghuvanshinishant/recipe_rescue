@@ -4,17 +4,17 @@ import { groupByAisle, type ShoppingItem } from '../lib/shopping';
 import { el } from './dom';
 import { hostOf } from './views';
 
-export type Tab = 'page' | 'box' | 'list';
+export type Tab = 'page' | 'box' | 'list' | 'settings';
 
 // ------------------------------------------------------------------------ nav
 
 export function renderNav(tab: Tab, boxCount: number, listCount: number, go: (tab: Tab) => void): HTMLElement {
-  const button = (target: Tab, label: string) =>
+  const button = (target: Tab, label: string, ariaLabel?: string) =>
     el(
       'button',
       {
-        class: `tab${tab === target ? ' active' : ''}`,
-        attrs: { role: 'tab', 'aria-selected': String(tab === target) },
+        class: `tab${tab === target ? ' active' : ''}${target === 'settings' ? ' tab-settings' : ''}`,
+        attrs: { role: 'tab', 'aria-selected': String(tab === target), ...(ariaLabel ? { 'aria-label': ariaLabel } : {}) },
         on: { click: () => go(target) },
       },
       label,
@@ -25,6 +25,7 @@ export function renderNav(tab: Tab, boxCount: number, listCount: number, go: (ta
     button('page', 'This page'),
     button('box', boxCount ? `Recipe box · ${boxCount}` : 'Recipe box'),
     button('list', listCount ? `Shopping · ${listCount}` : 'Shopping'),
+    button('settings', '⚙', 'Settings'),
   );
 }
 
