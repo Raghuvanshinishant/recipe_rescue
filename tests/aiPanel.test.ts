@@ -189,3 +189,43 @@ describe('Something went wrong (cook mode)', () => {
     expect(button('Settings')).toBeTruthy();
   });
 });
+
+describe('Something went wrong: dismissing', () => {
+  const key = (target: EventTarget, k: string) => target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+
+  it('turns Gemini back on and enters cook mode', async () => {
+    await click('Exit ✕');
+    await click('⚙');
+    await tick(true);
+    await click('This page');
+    await click('👩‍🍳 Cook mode');
+    expect(text()).toContain('Something went wrong?');
+  });
+
+  it('✕ closes the box and keeps the step', async () => {
+    await click('Something went wrong?');
+    gemini.reply({ fix: ['Add water.', 'Stir.'] });
+    await click('Too thick');
+    expect(text()).toContain('Try this');
+    const step = text().match(/Step \d of 3/)?.[0];
+    await click('✕');
+    expect(text()).not.toContain('Try this');
+    expect(app().querySelector('input[placeholder="Or describe it…"]')).toBeNull();
+    expect(text()).toContain(step as string);
+  });
+
+  it('Exit cancels a pending fix: no bar on the card, no stale answer on re-entry', async () => {
+    await click('Something went wrong?');
+    await click('Too runny'); // nothing queued: the request stays pending
+    expect(ai.busy).toBeTruthy();
+    await click('Exit ✕');
+    expect(ai.busy).toBeUndefined();
+    expect(app().querySelector('.ai-bar')).toBeNull();
+    gemini.reply({ fix: ['Stale answer.', 'Stale two.'] });
+    await click('👩‍🍳 Cook mode');
+    await settle();
+    expect(text()).not.toContain('Stale answer.');
+    expect(text()).not.toContain('Try this');
+    key(document, 'Escape');
+  });
+});

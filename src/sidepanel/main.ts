@@ -444,6 +444,8 @@ const actions: Actions = {
     const view = current();
     if (!view) return;
     view.mode = 'card';
+    view.fix = undefined;
+    cancelAi(); // a fix being fetched is for a cook session that just ended
     setKeepAwake(false);
     render();
   },
@@ -463,6 +465,14 @@ const actions: Actions = {
     const view = current();
     if (!view) return;
     view.fix = { stepIndex: view.cookIndex, open: true };
+    render();
+  },
+
+  closeFix() {
+    const view = current();
+    if (!view) return;
+    view.fix = undefined;
+    cancelAi();
     render();
   },
 

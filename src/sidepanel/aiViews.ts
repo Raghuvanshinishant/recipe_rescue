@@ -101,7 +101,7 @@ export function renderPinnedBar(close: () => void): HTMLElement {
 }
 
 /** The cook-mode "Something went wrong?" box. Shown under every real step. */
-export function renderFix(s: ViewState, a: Pick<Actions, 'openFix' | 'askFix'>): HTMLElement {
+export function renderFix(s: ViewState, a: Pick<Actions, 'openFix' | 'askFix' | 'closeFix'>): HTMLElement {
   const fix = s.fix && s.fix.stepIndex === s.cookIndex ? s.fix : undefined;
   if (!fix?.open) {
     return el('p', { class: 'fix' }, el('button', { class: 'link', on: { click: a.openFix } }, 'Something went wrong?'));
@@ -120,6 +120,7 @@ export function renderFix(s: ViewState, a: Pick<Actions, 'openFix' | 'askFix'>):
   return el(
     'div',
     { class: 'fix' },
+    el('button', { class: 'link', attrs: { 'aria-label': 'Close' }, on: { click: a.closeFix } }, '✕'),
     el(
       'div',
       { class: 'fix-problems' },

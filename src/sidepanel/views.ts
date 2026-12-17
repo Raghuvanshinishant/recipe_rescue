@@ -57,6 +57,7 @@ export interface Actions {
   cookGo(delta: 1 | -1): void;
   openFix(): void;
   askFix(problem: string): void;
+  closeFix(): void;
   copy(): void;
   print(): void;
   focusAllergen(id: AllergenId | null): void;
