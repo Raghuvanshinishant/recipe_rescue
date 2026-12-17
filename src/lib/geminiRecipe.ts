@@ -57,8 +57,11 @@ export function recipeFromGemini(
 
 /** The base recipe as Gemini changed it, with the variant, changed marks and carry-over rules applied. */
 export function buildVersion(base: Recipe, req: VersionRequest, g: GeminiRecipe): Recipe {
-  const variant: Variant = { kind: req.kind, label: versionLabel(base, req), baseName: base.name, baseId: idOf(base) };
+  const variant: Variant = { kind: req.kind, label: versionLabel(base, req), request: JSON.stringify(req), baseName: base.name, baseId: idOf(base) };
   const v = recipeFromGemini(g, { base, variant });
+  // Ingredient -/+ marks are for real substitutions only. Translate rewrites every line,
+  // and equipment and rewrite leave the ingredients alone.
+  if (req.kind !== 'diet' && req.kind !== 'swap') delete v.changed;
   // Diet and swap change what is in the food, so the page's nutrition no longer applies.
   if (base.nutrition && req.kind !== 'diet' && req.kind !== 'swap') v.nutrition = base.nutrition;
   if (req.kind === 'translate') {

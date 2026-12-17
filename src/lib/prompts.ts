@@ -167,12 +167,25 @@ function versionTask(base: Recipe, req: VersionRequest): string {
   }
 }
 
+function markingRule(req: VersionRequest): string {
+  switch (req.kind) {
+    case 'diet':
+    case 'swap':
+      return 'Mark each ingredient line you changed with changed: true and put the original line in was. Leave every other line exactly as given.';
+    case 'equipment':
+    case 'rewrite':
+      return 'Leave the ingredient lines exactly as given and do not mark them. Mark each step you changed with changed: true.';
+    case 'translate':
+      return 'Do not set changed or was on anything. Return the same number of ingredient lines, in the same order.';
+  }
+}
+
 /** A full recipe in RECIPE_SCHEMA. Ingredient lines that differ from the base carry changed: true and was. */
 export function versionPrompt(base: Recipe, req: VersionRequest): GenerateRequest {
   const ingredients = base.ingredients.map((l, i) => `${i + 1}. ${l}`).join('\n');
   const steps = base.steps.map((s, i) => `${i + 1}. ${s.text}`).join('\n');
   return {
-    system: `You adapt a recipe. Answer with the whole adapted recipe. Mark each ingredient line you changed with changed: true and put the original line in was. Leave every other line exactly as given.\n${LINE_RULES}`,
+    system: `You adapt a recipe. Answer with the whole adapted recipe.\n${markingRule(req)}\n${LINE_RULES}`,
     parts: [
       {
         text: `${versionTask(base, req)}\n\nRecipe: ${base.name}${base.servings ? `\nServings: ${base.servings}` : ''}\n\nIngredients:\n${ingredients}\n\nMethod:\n${steps}`,

@@ -41,10 +41,11 @@ export function recipeId(sourceUrl: string | undefined, name: string): string {
 
 /** The id a recipe is saved under. A version gets its own, distinct from its base. */
 export function idOf(recipe: Recipe): string {
-  const base = recipeId(recipe.sourceUrl, recipe.name);
   const v = recipe.variant;
-  // Not a URL fragment: recipeId ignores those, so the version would share its base's id.
-  return v ? recipeId(undefined, `${base}#${v.kind}:${v.label}`) : base;
+  // Base id plus the request, not the name Gemini returned: two swaps of one line with
+  // different substitutes, or a stacked version, must not collide. Not a URL fragment:
+  // recipeId ignores those.
+  return v ? recipeId(undefined, `${v.baseId}#${v.request}`) : recipeId(recipe.sourceUrl, recipe.name);
 }
 
 export function displayName(recipe: Recipe): string {

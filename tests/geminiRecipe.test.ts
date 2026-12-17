@@ -130,7 +130,7 @@ describe('versions', () => {
 
   it('buildVersion diet: variant, changed lines, no nutrition, its own id', () => {
     const v = buildVersion(base, { kind: 'diet', diet: 'Vegetarian' }, { ...answer, name: 'Butter Paneer' });
-    expect(v.variant).toEqual({ kind: 'diet', label: 'Vegetarian', baseName: 'Butter Chicken', baseId: idOf(base) });
+    expect(v.variant).toEqual({ kind: 'diet', label: 'Vegetarian', request: JSON.stringify({ kind: 'diet', diet: 'Vegetarian' }), baseName: 'Butter Chicken', baseId: idOf(base) });
     expect(v.changed).toEqual([{ index: 0, was: '500 g chicken' }]);
     expect(v.steps[0]?.changed).toBe(true);
     expect(v.nutrition).toBeUndefined();
@@ -196,5 +196,41 @@ describe('versions', () => {
   it('timer keys differ between a base and its version for the same step and minutes', () => {
     const v = buildVersion(base, { kind: 'diet', diet: 'Vegetarian' }, answer);
     expect(timerKey(idOf(base), 0, 10)).not.toBe(timerKey(idOf(v), 0, 10));
+  });
+
+  it('two swaps of the same line with different substitutes get different ids', () => {
+    const a = buildVersion(base, { kind: 'swap', index: 1, have: 'yogurt' }, answer);
+    const b = buildVersion(base, { kind: 'swap', index: 1, have: 'coconut milk' }, answer);
+    expect(a.variant?.label).toBe(b.variant?.label);
+    expect(a.name).toBe(b.name);
+    expect(idOf(a)).not.toBe(idOf(b));
+  });
+
+  it('a stacked version with the same name and label as the one under it has its own id', () => {
+    const first = buildVersion(base, { kind: 'diet', diet: 'Vegan' }, answer);
+    const second = buildVersion(first, { kind: 'diet', diet: 'Vegan' }, answer);
+    expect(second.name).toBe(first.name);
+    expect(idOf(second)).not.toBe(idOf(first));
+    expect(idOf(second)).not.toBe(idOf(base));
+  });
+
+  it('translate drops change marks even when every line is flagged; its prompt asks for none', () => {
+    const flagged: GeminiRecipe = {
+      name: 'x',
+      ingredients: [{ text: '500 g a', changed: true, was: '500 g chicken' }, { text: '200 ml b', changed: true, was: '200 ml cream' }, { text: '2 tbsp c', changed: true }],
+      steps: [{ text: 'one', changed: true }],
+    };
+    const v = buildVersion(base, { kind: 'translate', language: 'Hindi' }, flagged);
+    expect(v.changed).toBeUndefined();
+    expect(JSON.stringify(versionPrompt(base, { kind: 'translate', language: 'Hindi' }))).not.toContain('Mark each ingredient line you changed');
+    expect(versionPrompt(base, { kind: 'diet', diet: 'Vegan' }).system).toContain('Mark each ingredient line you changed');
+  });
+
+  it('equipment and rewrite keep step marks but no ingredient marks', () => {
+    for (const req of [{ kind: 'equipment', equipment: 'Oven' }, { kind: 'rewrite' }] as const) {
+      const v = buildVersion(base, req, answer);
+      expect(v.changed).toBeUndefined();
+      expect(v.steps[0]?.changed).toBe(true);
+    }
   });
 });

@@ -19,6 +19,8 @@ export type VariantKind = 'diet' | 'swap' | 'equipment' | 'translate' | 'rewrite
 export interface Variant {
   kind: VariantKind;
   label: string;
+  /** JSON of the VersionRequest that made it; with baseId it identifies the version. */
+  request: string;
   baseName: string;
   baseId: string;
 }

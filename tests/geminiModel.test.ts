@@ -5,7 +5,7 @@ import type { Recipe, Variant } from '../src/lib/recipe';
 import { findTimerMinutes, stepTimerMinutes } from '../src/lib/timers';
 
 const base: Recipe = { name: 'Dal', sourceUrl: 'https://example.com/dal', ingredients: [], steps: [] };
-const variant = (label: string): Variant => ({ kind: 'diet', label, baseName: 'Dal', baseId: recipeId(base.sourceUrl, base.name) });
+const variant = (label: string): Variant => ({ kind: 'diet', label, request: `diet:${label}`, baseName: 'Dal', baseId: recipeId(base.sourceUrl, base.name) });
 
 describe('idOf', () => {
   it('keeps existing ids', () => {
