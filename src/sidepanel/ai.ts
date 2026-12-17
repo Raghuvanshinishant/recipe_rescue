@@ -1,9 +1,9 @@
 import { errorMessage, GeminiError, testKey, type GeminiErrorCode, type GeminiSettings } from '../lib/gemini';
 import { DEFAULT_EMBED_MODEL, DEFAULT_TEXT_MODEL } from '../lib/gemini';
 import { loadSettings, saveSettings } from '../lib/geminiStore';
-import { generate } from '../lib/gemini';
+import { assertReady, generate } from '../lib/gemini';
 import { recipeFromGemini } from '../lib/geminiRecipe';
-import { pageTextPrompt, RECIPE_SCHEMA, type GeminiRecipe } from '../lib/prompts';
+import { pageTextPrompt, type GeminiRecipe } from '../lib/prompts';
 import type { Recipe } from '../lib/recipe';
 
 export interface AiState {
@@ -146,7 +146,7 @@ export async function readPageWithGemini(): Promise<void> {
     'Reading the page',
     async (signal) => {
       // Gemini off or no key: fail before touching the page.
-      if (!aiReady()) await generate({ system: '', parts: [], schema: RECIPE_SCHEMA }, ai.settings, { signal });
+      assertReady(ai.settings);
       const page = await hooks.collect();
       if (!page) throw new GeminiError('other', 'page could not be read');
       const g = await generate<GeminiRecipe>(pageTextPrompt(page), ai.settings, { signal });

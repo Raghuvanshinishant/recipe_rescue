@@ -51,7 +51,8 @@ interface CallOpts { signal?: AbortSignal; fetchImpl?: typeof fetch }
 const BASE = 'https://generativelanguage.googleapis.com/v1beta/models/';
 const TIMEOUT_MS = 60_000;
 
-function precheck(settings: GeminiSettings): void {
+/** Throws `off` / `no-key` before any request. Shared by every Gemini call and by callers that must fail first. */
+export function assertReady(settings: GeminiSettings): void {
   if (!settings.enabled) throw new GeminiError('off');
   if (!settings.apiKey.trim()) throw new GeminiError('no-key');
 }
@@ -99,7 +100,7 @@ function statusError(status: number, data: any): GeminiError {
 }
 
 export async function generate<T>(req: GenerateRequest, settings: GeminiSettings, opts: CallOpts = {}): Promise<T> {
-  precheck(settings);
+  assertReady(settings);
   const data = await call(
     `${BASE}${settings.textModel}:generateContent`,
     {
@@ -125,7 +126,7 @@ export async function generate<T>(req: GenerateRequest, settings: GeminiSettings
 }
 
 export async function embed(texts: string[], settings: GeminiSettings, opts: CallOpts = {}): Promise<number[][]> {
-  precheck(settings);
+  assertReady(settings);
   const data = await call(
     `${BASE}${settings.embedModel}:batchEmbedContents`,
     {
@@ -144,6 +145,6 @@ export async function embed(texts: string[], settings: GeminiSettings, opts: Cal
 
 /** Cheap key check: GET the text model's metadata. */
 export async function testKey(settings: GeminiSettings, fetchImpl?: typeof fetch): Promise<void> {
-  precheck(settings);
+  assertReady(settings);
   await call(`${BASE}${settings.textModel}`, { method: 'GET' }, settings, { fetchImpl });
 }
