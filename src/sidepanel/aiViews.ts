@@ -61,7 +61,7 @@ export function renderSettings(state: AiState, h: SettingsHandlers): Node[] {
       el(
         'p',
         { class: 'note' },
-        'When Gemini is on, the recipe (or the page’s text, or your photo) and what you asked are sent to Google — only when you press a ✨ button or save a recipe. Your key stays on this computer.',
+        "When Gemini is on, the recipe (or the page's text, or your photo) and what you asked are sent to Google — only when you press a ✨ button or save a recipe. Your key stays on this computer.",
       ),
     ),
   ];
@@ -74,7 +74,7 @@ export function renderBusy(state: AiState, cancel: () => void, openSettings: () 
     return el(
       'div',
       { class: 'ai-bar', attrs: { role: 'status' } },
-      el('span', {}, `Asking Gemini… ${state.busy.label}`),
+      el('span', {}, `Asking Gemini… · ${state.busy.label}`, el('span', { attrs: { 'aria-hidden': 'true' } }, ' · ')),
       el('button', { on: { click: cancel } }, 'Cancel'),
     );
   }

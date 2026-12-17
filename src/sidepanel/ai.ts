@@ -1,6 +1,10 @@
 import { errorMessage, GeminiError, testKey, type GeminiErrorCode, type GeminiSettings } from '../lib/gemini';
 import { DEFAULT_EMBED_MODEL, DEFAULT_TEXT_MODEL } from '../lib/gemini';
 import { loadSettings, saveSettings } from '../lib/geminiStore';
+import { generate } from '../lib/gemini';
+import { recipeFromGemini } from '../lib/geminiRecipe';
+import { pageTextPrompt, RECIPE_SCHEMA, type GeminiRecipe } from '../lib/prompts';
+import type { Recipe } from '../lib/recipe';
 
 export interface AiState {
   settings: GeminiSettings;
@@ -111,4 +115,47 @@ export async function checkKey(): Promise<void> {
     ai.keyStatus = errorMessage(e instanceof GeminiError ? e.code : 'other');
   }
   onChange();
+}
+
+// ------------------------------------------------------------------ page reading
+
+export interface PagePayload { url: string; title: string; text: string; image?: string }
+
+/** What readPageWithGemini needs from the panel (which owns the page state). */
+export interface PageHooks {
+  /** Runs the injected collector in the active tab. */
+  collect(): Promise<PagePayload | undefined>;
+  /** URL of the page the panel is showing. */
+  currentUrl(): string | undefined;
+  show(recipe: Recipe): void;
+  message(title: string): void;
+}
+
+let pageHooks: PageHooks | undefined;
+export function bindPage(hooks: PageHooks): void {
+  pageHooks = hooks;
+}
+
+export const GEMINI_FOUND_NOTHING = "Gemini didn't find a recipe on this page either.";
+
+export async function readPageWithGemini(): Promise<void> {
+  const hooks = pageHooks;
+  if (!hooks) return;
+  const urlAtStart = hooks.currentUrl();
+  const answer = await runAi(
+    'Reading the page',
+    async (signal) => {
+      // Gemini off or no key: fail before touching the page.
+      if (!aiReady()) await generate({ system: '', parts: [], schema: RECIPE_SCHEMA }, ai.settings, { signal });
+      const page = await hooks.collect();
+      if (!page) throw new GeminiError('other', 'page could not be read');
+      const g = await generate<GeminiRecipe>(pageTextPrompt(page), ai.settings, { signal });
+      if (g.found === false) return { none: true as const };
+      return { recipe: recipeFromGemini(g, { origin: 'page-text', sourceUrl: page.url, image: page.image }) };
+    },
+    () => hooks.currentUrl() === urlAtStart,
+  );
+  if (!answer) return;
+  if ('none' in answer) hooks.message(GEMINI_FOUND_NOTHING);
+  else hooks.show(answer.recipe);
 }

@@ -49,6 +49,7 @@ describe('Gemini settings', () => {
     await click('⚙');
     expect(app().querySelector('h1')?.textContent).toBe('Settings');
     expect(text()).toContain('Your key stays on this computer.');
+    expect(text()).toContain("the page's text");
     await tick(true);
     expect(fake.permissions.request).toHaveBeenCalledWith({ origins: ['https://generativelanguage.googleapis.com/*'] });
     expect(stored().enabled).toBe(true);
@@ -74,7 +75,7 @@ describe('Gemini settings', () => {
     expect(text()).toContain('✓ Key works');
     gemini.replyStatus(403, {});
     await click('Test key');
-    expect(text()).toContain('Gemini didn’t accept the API key'.replace('’', "'"));
+    expect(text()).toContain("Gemini didn't accept the API key");
   });
 
   it('opens the key page in a new tab', async () => {

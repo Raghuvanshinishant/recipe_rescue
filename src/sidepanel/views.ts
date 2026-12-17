@@ -184,6 +184,7 @@ function renderHeader(recipe: Recipe): HTMLElement {
     recipe.image ? el('img', { attrs: { src: recipe.image, alt: '', loading: 'lazy' } }) : null,
     el('h1', {}, recipe.name),
     times ? el('p', { class: 'meta' }, times) : null,
+    recipe.origin === 'page-text' || recipe.origin === 'photo' ? el('p', { class: 'hint' }, 'Read by Gemini — check quantities') : null,
     recipe.sourceUrl
       ? el('a', { class: 'source', attrs: { href: recipe.sourceUrl, target: '_blank', rel: 'noopener' } }, hostOf(recipe.sourceUrl))
       : null,

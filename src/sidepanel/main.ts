@@ -19,7 +19,7 @@ import {
   type TimerMap,
 } from '../lib/timerStore';
 import type { UnitSystem } from '../lib/units';
-import { ai, cancelAi, checkKey, initAi, setEnabled, setKey, setModels } from './ai';
+import { ai, bindPage, cancelAi, checkKey, initAi, readPageWithGemini, setEnabled, setKey, setModels } from './ai';
 import { renderBusy, renderSettings } from './aiViews';
 import { renderBox, renderNav, renderShopping, type Tab } from './boxViews';
 import { el } from './dom';
@@ -83,6 +83,33 @@ function collectJsonLd(): { url: string; blocks: string[] } {
   };
 }
 
+/** Runs inside the web page, for the Read with Gemini button. Self-contained, like collectJsonLd. */
+function collectPageText(): { url: string; title: string; text: string; image?: string } {
+  return {
+    url: location.href,
+    title: document.title,
+    text: document.body?.innerText ?? '',
+    image: document.querySelector('meta[property="og:image"]')?.getAttribute('content') ?? undefined,
+  };
+}
+
+const NO_RECIPE_TITLE = 'No recipe found on this page.';
+
+bindPage({
+  async collect() {
+    const [tabInfo] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (tabInfo?.id === undefined) return undefined;
+    const [result] = await chrome.scripting.executeScript({ target: { tabId: tabInfo.id }, func: collectPageText });
+    return result?.result;
+  },
+  currentUrl: () => lastUrl,
+  show(recipe) {
+    pageView = newView(recipe, 'page');
+    if (tab === 'page') render();
+  },
+  message: (title) => setPageMessage(title),
+});
+
 async function readActiveTab(): Promise<void> {
   const [tabInfo] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (tabInfo?.id === undefined) return setPageMessage('No page to read.');
@@ -109,7 +136,7 @@ async function readActiveTab(): Promise<void> {
     clearPage();
     lastUrl = payload.url;
     return setPageMessage(
-      'No recipe found on this page.',
+      NO_RECIPE_TITLE,
       'Recipe Rescue reads the structured recipe data most recipe sites publish. This page doesn’t have any.',
     );
   }
@@ -145,7 +172,17 @@ function render(): void {
   if (view) {
     body = cooking ? renderCook(view, actions) : renderCard(view, actions);
   } else if (tab === 'page') {
-    body = [el('section', { class: 'empty' }, el('h1', {}, pageMessage.title), pageMessage.detail ? el('p', {}, pageMessage.detail) : null)];
+    body = [
+      el(
+        'section',
+        { class: 'empty' },
+        el('h1', {}, pageMessage.title),
+        pageMessage.detail ? el('p', {}, pageMessage.detail) : null,
+        pageMessage.title === NO_RECIPE_TITLE
+          ? el('button', { on: { click: () => void readPageWithGemini() } }, '✨ Read with Gemini')
+          : null,
+      ),
+    ];
   } else if (tab === 'settings') {
     body = renderSettings(ai, {
       setEnabled: (on) => void setEnabled(on),
