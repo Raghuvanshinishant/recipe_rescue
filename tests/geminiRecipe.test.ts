@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GeminiError } from '../src/lib/gemini';
 import { recipeFromGemini, normaliseDigits } from '../src/lib/geminiRecipe';
-import { LINE_RULES, pageTextPrompt, photoPrompt, trimPageText, type GeminiRecipe } from '../src/lib/prompts';
+import { FIX_PROBLEMS, FIX_SCHEMA, LINE_RULES, fixPrompt, pageTextPrompt, photoPrompt, trimPageText, type GeminiRecipe } from '../src/lib/prompts';
 import { transformLine } from '../src/lib/units';
 
 const full: GeminiRecipe = {
@@ -78,5 +78,29 @@ describe('prompts', () => {
     const req = photoPrompt({ mimeType: 'image/png', data: 'AAAA' });
     expect(req.system).toContain(LINE_RULES);
     expect(req.parts.some((p) => 'inlineData' in p && p.inlineData.mimeType === 'image/png' && p.inlineData.data === 'AAAA')).toBe(true);
+  });
+});
+
+describe('fixPrompt', () => {
+  const recipe = {
+    name: 'Dal',
+    ingredients: ['1 cup toor dal', 'Salt to taste'],
+    steps: [{ text: 'Rinse.' }, { text: 'Boil.' }, { text: 'Simmer at 350°F until thick.' }],
+  } as unknown as import('../src/lib/recipe').Recipe;
+
+  it('sends the scaled ingredients, the step number and text, and the problem', () => {
+    const req = fixPrompt(recipe, { factor: 2, system: 'original' }, 2, 'Too salty');
+    const sent = JSON.stringify(req.parts);
+    expect(sent).toContain('2 cups toor dal');
+    expect(sent).not.toContain('1 cup toor dal');
+    expect(sent).toContain('Step 3');
+    expect(sent).toContain('Too salty');
+    expect(sent).toContain('350°F');
+    expect(JSON.stringify(fixPrompt(recipe, { factor: 1, system: 'metric' }, 2, 'x').parts)).toContain('°C');
+    expect(req.schema).toBe(FIX_SCHEMA);
+  });
+
+  it('lists the six preset problems', () => {
+    expect(FIX_PROBLEMS).toEqual(['Too salty', 'Too spicy', 'Burning / sticking', 'Too thick', 'Too runny', 'Split / curdled']);
   });
 });

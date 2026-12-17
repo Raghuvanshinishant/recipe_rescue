@@ -122,3 +122,70 @@ describe('runAi', () => {
     expect(app().querySelector('.ai-bar.error')?.textContent).toContain('free limit');
   });
 });
+
+describe('Something went wrong (cook mode)', () => {
+  const link = () => [...app().querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Something went wrong?');
+  const box = () => app().querySelector('input[placeholder="Or describe it…"]') as HTMLInputElement | null;
+  const key = (target: EventTarget, k: string) => target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+
+  it('shows the link in cook mode only, and answers a preset problem', async () => {
+    await click('This page');
+    expect(link()).toBeUndefined();
+    await click('👩‍🍳 Cook mode');
+    expect(link()).toBeTruthy();
+    await click('Something went wrong?');
+    expect(box()).toBeTruthy();
+    const before = gemini.calls.length;
+    gemini.reply({ fix: ['Add a splash of water.', 'Add a pinch of sugar.'], avoidNextTime: 'Salt at the end.' });
+    await click('Too salty');
+    expect(gemini.calls.length).toBe(before + 1);
+    const sent = JSON.stringify(gemini.calls[gemini.calls.length - 1]?.body);
+    expect(sent).toContain('Step 1');
+    expect(sent).toContain('Too salty');
+    expect(text()).toContain('Try this');
+    expect(text()).toContain('Add a splash of water.');
+    expect(text()).toContain('Next time: Salt at the end.');
+  });
+
+  it('moving to another step clears the fix box', async () => {
+    key(document, 'ArrowRight');
+    await settle();
+    expect(text()).toContain('Step 2 of 3');
+    expect(text()).not.toContain('Try this');
+    expect(box()).toBeNull();
+  });
+
+  it('typing in the box does not move the step; Enter sends it; empty does nothing', async () => {
+    await click('Something went wrong?');
+    const input = box()!;
+    key(input, 'ArrowRight');
+    await settle();
+    expect(text()).toContain('Step 2 of 3');
+    const before = gemini.calls.length;
+    key(input, 'Enter');
+    await settle();
+    expect(gemini.calls.length).toBe(before);
+    input.value = 'It tastes bitter';
+    gemini.reply({ fix: ['Add a little jaggery.', 'Stir well.'] });
+    key(input, 'Enter');
+    await settle();
+    expect(gemini.calls.length).toBe(before + 1);
+    expect(JSON.stringify(gemini.calls[gemini.calls.length - 1]?.body)).toContain('It tastes bitter');
+    expect(text()).toContain('Add a little jaggery.');
+    expect(text()).not.toContain('Next time:');
+  });
+
+  it('with Gemini off the usual sentence and a Settings link appear, with no request', async () => {
+    await click('Exit ✕');
+    await click('⚙');
+    await tick(false);
+    await click('This page');
+    await click('👩‍🍳 Cook mode');
+    await click('Something went wrong?');
+    const before = gemini.calls.length;
+    await click('Too spicy');
+    expect(gemini.calls.length).toBe(before);
+    expect(text()).toContain('Gemini is off. Turn it on in Settings.');
+    expect(button('Settings')).toBeTruthy();
+  });
+});

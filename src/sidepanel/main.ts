@@ -20,7 +20,7 @@ import {
   type TimerMap,
 } from '../lib/timerStore';
 import type { UnitSystem } from '../lib/units';
-import { ai, bindPage, cancelAi, checkKey, initAi, readPageWithGemini, readPhotoWithGemini, aiReady, setEnabled, setKey, setModels } from './ai';
+import { ai, bindPage, cancelAi, checkKey, initAi, askFix, readPageWithGemini, readPhotoWithGemini, aiReady, setEnabled, setKey, setModels } from './ai';
 import { renderBusy, renderPinnedBar, renderSettings } from './aiViews';
 import { renderBox, renderNav, renderShopping, type Tab } from './boxViews';
 import { el } from './dom';
@@ -275,7 +275,7 @@ function render(): void {
     });
   }
 
-  const busy = cooking ? null : renderBusy(ai, cancelAi, () => goTo('settings'));
+  const busy = renderBusy(ai, cancelAi, () => goTo('settings'));
   const pinnedBar =
     pinned && tab === 'page' && !cooking
       ? renderPinnedBar(() => {
@@ -431,6 +431,8 @@ const actions: Actions = {
     const view = current();
     if (!view) return;
     view.mode = 'cook';
+    view.fix = undefined;
+    ai.error = undefined;
     // Resume at the first step not ticked off yet.
     const firstOpen = view.recipe.steps.findIndex((_s, i) => !view.doneStep.has(i));
     view.cookIndex = firstOpen === -1 ? 0 : firstOpen;
@@ -452,7 +454,23 @@ const actions: Actions = {
     const last = view.recipe.steps.length - 1;
     if (delta > 0) view.doneStep.add(view.cookIndex);
     view.cookIndex = Math.min(last, Math.max(0, view.cookIndex + delta));
+    view.fix = undefined;
+    cancelAi(); // a fix being fetched is for the step we just left
     render();
+  },
+
+  openFix() {
+    const view = current();
+    if (!view) return;
+    view.fix = { stepIndex: view.cookIndex, open: true };
+    render();
+  },
+
+  askFix(problem) {
+    const view = current();
+    if (!view) return;
+    view.fix = { stepIndex: view.cookIndex, open: true };
+    void askFix(view, problem);
   },
 
   copy() {

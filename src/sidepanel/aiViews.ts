@@ -1,5 +1,7 @@
 import { el } from './dom';
 import type { AiState } from './ai';
+import { FIX_PROBLEMS } from '../lib/prompts';
+import type { Actions, ViewState } from './views';
 
 export interface SettingsHandlers {
   setEnabled(on: boolean): void;
@@ -95,5 +97,43 @@ export function renderPinnedBar(close: () => void): HTMLElement {
     { class: 'pinned-bar' },
     el('span', {}, '📷 From photo'),
     el('button', { attrs: { 'aria-label': 'Close photo recipe' }, on: { click: close } }, '✕'),
+  );
+}
+
+/** The cook-mode "Something went wrong?" box. Shown under every real step. */
+export function renderFix(s: ViewState, a: Pick<Actions, 'openFix' | 'askFix'>): HTMLElement {
+  const fix = s.fix && s.fix.stepIndex === s.cookIndex ? s.fix : undefined;
+  if (!fix?.open) {
+    return el('p', { class: 'fix' }, el('button', { class: 'link', on: { click: a.openFix } }, 'Something went wrong?'));
+  }
+  const input = el('input', { attrs: { type: 'text', placeholder: 'Or describe it…', 'aria-label': 'Describe the problem' } });
+  const send = () => {
+    const problem = input.value.trim();
+    if (problem) a.askFix(problem);
+  };
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      send();
+    }
+  });
+  return el(
+    'div',
+    { class: 'fix' },
+    el(
+      'div',
+      { class: 'fix-problems' },
+      ...FIX_PROBLEMS.map((p) => el('button', { on: { click: () => a.askFix(p) } }, p)),
+    ),
+    el('div', { class: 'fix-free' }, input, el('button', { on: { click: send } }, 'Ask')),
+    fix.answer
+      ? el(
+          'div',
+          { class: 'fix-answer', attrs: { role: 'status' } },
+          el('h2', {}, 'Try this'),
+          el('ol', {}, ...fix.answer.fix.map((f) => el('li', {}, f))),
+          fix.answer.avoidNextTime ? el('p', { class: 'muted' }, `Next time: ${fix.answer.avoidNextTime}`) : null,
+        )
+      : null,
   );
 }

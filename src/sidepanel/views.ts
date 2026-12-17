@@ -8,6 +8,8 @@ import { stepTimerMinutes } from '../lib/timers';
 import { timerKey } from '../lib/timerStore';
 import type { UnitSystem } from '../lib/units';
 import { el } from './dom';
+import { renderFix } from './aiViews';
+import type { FixAnswer } from '../lib/prompts';
 
 export interface ViewState {
   recipe: Recipe;
@@ -28,6 +30,8 @@ export interface ViewState {
   /** Where the recipe came from: the open page, or the recipe box (offline). */
   origin: 'page' | 'box';
   shareStatus?: string;
+  /** Cook mode "Something went wrong?" box for the step on screen. Cleared on every step change. */
+  fix?: { stepIndex: number; open: boolean; answer?: FixAnswer };
 }
 
 /** The saved copy of the recipe on screen, if it is in the box. */
@@ -51,6 +55,8 @@ export interface Actions {
   enterCook(): void;
   exitCook(): void;
   cookGo(delta: 1 | -1): void;
+  openFix(): void;
+  askFix(problem: string): void;
   copy(): void;
   print(): void;
   focusAllergen(id: AllergenId | null): void;
@@ -351,6 +357,7 @@ export function renderCook(s: ViewState, a: Actions): Node[] {
         el('button', { attrs: s.cookIndex === 0 ? { disabled: '' } : {}, on: { click: () => a.cookGo(-1) } }, '← Back'),
         el('button', { class: 'primary', on: { click: isLast ? a.exitCook : () => a.cookGo(1) } }, isLast ? 'Done ✓' : 'Next →'),
       ),
+      renderFix(s, a),
       el('p', { class: 'hint' }, 'Keys: ← → to move, Esc to exit. Screen stays on while cooking.'),
     ),
   ];

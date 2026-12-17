@@ -4,7 +4,8 @@ import { loadSettings, saveSettings } from '../lib/geminiStore';
 import { assertReady, generate } from '../lib/gemini';
 import { recipeFromGemini } from '../lib/geminiRecipe';
 import { fileToImagePart } from './image';
-import { pageTextPrompt, photoPrompt, type GeminiRecipe } from '../lib/prompts';
+import { fixPrompt, pageTextPrompt, photoPrompt, type FixAnswer, type GeminiRecipe } from '../lib/prompts';
+import type { ViewState } from './views';
 import type { Recipe } from '../lib/recipe';
 
 export interface AiState {
@@ -195,4 +196,23 @@ export async function readPhotoWithGemini(file: Blob): Promise<void> {
     ai.errorCode = 'other';
     onChange();
   } else hooks.showPhoto(answer.recipe);
+}
+
+/** Cook-mode help. Not cached. Valid only while the same view is on the same step. */
+export async function askFix(view: ViewState, problem: string): Promise<void> {
+  const stepIndex = view.cookIndex;
+  const answer = await runAi(
+    'Finding a fix',
+    async (signal) => {
+      assertReady(ai.settings);
+      const g = await generate<FixAnswer>(fixPrompt(view.recipe, { factor: view.factor, system: view.system }, stepIndex, problem), ai.settings, { signal });
+      const fix = (Array.isArray(g.fix) ? g.fix : []).filter((f) => typeof f === 'string' && f.trim() !== '');
+      if (!fix.length) throw new GeminiError('other', 'empty fix');
+      return { fix, avoidNextTime: g.avoidNextTime?.trim() || undefined } as FixAnswer;
+    },
+    () => view.mode === 'cook' && view.cookIndex === stepIndex,
+  );
+  if (!answer) return;
+  view.fix = { stepIndex, open: true, answer };
+  onChange();
 }
