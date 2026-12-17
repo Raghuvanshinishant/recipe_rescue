@@ -1,4 +1,4 @@
-import { allergenSentence, detectAllergens } from '../lib/allergens';
+import { allergenSentence, allergensOf } from '../lib/allergens';
 import { caloriesLine, presentIngredients, presentSteps, servingsLabel, timesLine } from '../lib/present';
 import type { Recipe } from '../lib/recipe';
 import type { UnitSystem } from '../lib/units';
@@ -28,7 +28,7 @@ async function main(): Promise<void> {
 
   const meta = [servingsLabel(recipe, p.factor), timesLine(recipe)].filter(Boolean).join(' · ');
   const calories = caloriesLine(recipe, p.factor);
-  const allergens = allergenSentence(detectAllergens(recipe.ingredients));
+  const allergens = allergenSentence(allergensOf(recipe));
   const stepItems: HTMLElement[] = [];
   let section: string | undefined;
   for (const step of presentSteps(recipe, p)) {

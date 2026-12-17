@@ -1,12 +1,26 @@
 import { parseDurationMinutes } from './duration';
 import type { JsonObject } from './jsonld';
 import { parseNutrition, type Nutrition } from './nutrition';
+import type { AllergenHit } from './allergens';
 import { cleanText } from './text';
 
 export interface RecipeStep {
   /** Heading of the HowToSection the step belongs to, if the recipe has sections. */
   section?: string;
   text: string;
+  /** Structured timer minutes (set by Gemini); otherwise found in the text. */
+  timerMinutes?: number[];
+  /** True when a version changed this step from its base. */
+  changed?: boolean;
+}
+
+export type VariantKind = 'diet' | 'swap' | 'equipment' | 'translate' | 'rewrite';
+
+export interface Variant {
+  kind: VariantKind;
+  label: string;
+  baseName: string;
+  baseId: string;
 }
 
 export interface Recipe {
@@ -24,6 +38,14 @@ export interface Recipe {
   /** Per serving, as the page publishes it. Undefined when the page has none. */
   nutrition?: Nutrition;
   sourceUrl?: string;
+  origin?: 'jsonld' | 'page-text' | 'photo';
+  variant?: Variant;
+  changed?: { index: number; was?: string }[];
+  prep?: string[];
+  /** Set on translated versions: the base's hits carried by line index. */
+  allergens?: AllergenHit[];
+  /** True when a translated version's line count differs from its base. */
+  allergensUnchecked?: boolean;
 }
 
 export function normaliseRecipe(node: JsonObject, sourceUrl?: string): Recipe {

@@ -1,3 +1,5 @@
+import type { RecipeStep } from './recipe';
+
 // Spot durations in a step ("bake for 25-30 minutes", "simmer 1 hour 30 minutes")
 // so the panel can offer a timer. A range uses its lower bound: check early, not late.
 
@@ -14,6 +16,10 @@ const SINGLE_RE = new RegExp(
   String.raw`(${NUM})(?:\s*(?:-|–|to)\s*${NUM})?\s*(${HOURS}|${MINUTES})(?![a-z])`,
   'gi',
 );
+
+export function stepTimerMinutes(step: RecipeStep): number[] {
+  return step.timerMinutes ?? findTimerMinutes(step.text);
+}
 
 export function findTimerMinutes(step: string): number[] {
   const found: number[] = [];

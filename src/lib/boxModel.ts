@@ -39,6 +39,18 @@ export function recipeId(sourceUrl: string | undefined, name: string): string {
   return `r${fnv1a(key)}${fnv1a(`${key}#`)}`;
 }
 
+/** The id a recipe is saved under. A version gets its own, distinct from its base. */
+export function idOf(recipe: Recipe): string {
+  const base = recipeId(recipe.sourceUrl, recipe.name);
+  const v = recipe.variant;
+  // Not a URL fragment: recipeId ignores those, so the version would share its base's id.
+  return v ? recipeId(undefined, `${base}#${v.kind}:${v.label}`) : base;
+}
+
+export function displayName(recipe: Recipe): string {
+  return recipe.variant ? `${recipe.name} · ${recipe.variant.label}` : recipe.name;
+}
+
 function fnv1a(s: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) {

@@ -2,9 +2,9 @@ import { ALLERGEN_DISCLAIMER, type AllergenHit, type AllergenId } from '../lib/a
 import { nutritionFacts } from '../lib/nutrition';
 import { formatQuantity } from '../lib/quantity';
 import { caloriesLine, presentIngredients, presentSteps, servingsLabel, timesLine, type Presentation } from '../lib/present';
-import type { Recipe } from '../lib/recipe';
+import type { Recipe, RecipeStep } from '../lib/recipe';
 import { scalableIngredient } from '../lib/scale';
-import { findTimerMinutes } from '../lib/timers';
+import { stepTimerMinutes } from '../lib/timers';
 import { timerKey } from '../lib/timerStore';
 import type { UnitSystem } from '../lib/units';
 import { el } from './dom';
@@ -314,7 +314,7 @@ function renderSteps(s: ViewState, a: Actions): HTMLElement {
         'li',
         { class: `step${s.doneStep.has(i) ? ' checked' : ''}` },
         el('label', {}, checkbox(s.doneStep.has(i), () => a.toggleStep(i)), step.text),
-        timerButtons(s, a, i, step.text),
+        timerButtons(s, a, i, step),
       ),
     );
   });
@@ -343,7 +343,7 @@ export function renderCook(s: ViewState, a: Actions): Node[] {
       el('div', { class: 'progress', attrs: { 'aria-hidden': 'true' } }, el('div', { attrs: { style: `width:${((s.cookIndex + 1) / total) * 100}%` } })),
       step.section ? el('p', { class: 'cook-section' }, step.section) : null,
       el('p', { class: 'cook-step' }, step.text),
-      timerButtons(s, a, s.cookIndex, step.text),
+      timerButtons(s, a, s.cookIndex, step),
       el(
         'div',
         { class: 'cook-nav' },
@@ -357,8 +357,8 @@ export function renderCook(s: ViewState, a: Actions): Node[] {
 
 // ------------------------------------------------------------------- helpers
 
-function timerButtons(s: ViewState, a: Actions, stepIndex: number, text: string): HTMLElement | null {
-  const minutes = findTimerMinutes(text);
+function timerButtons(s: ViewState, a: Actions, stepIndex: number, step: RecipeStep): HTMLElement | null {
+  const minutes = stepTimerMinutes(step);
   if (!minutes.length) return null;
   return el(
     'div',

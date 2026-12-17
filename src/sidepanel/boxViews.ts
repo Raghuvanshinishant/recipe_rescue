@@ -1,4 +1,4 @@
-import { allTags, filterBox, type SavedRecipe } from '../lib/boxModel';
+import { allTags, displayName, filterBox, type SavedRecipe } from '../lib/boxModel';
 import { formatQuantity } from '../lib/quantity';
 import { groupByAisle, type ShoppingItem } from '../lib/shopping';
 import { el } from './dom';
@@ -101,7 +101,8 @@ function renderBoxItem(item: SavedRecipe, c: BoxContext): HTMLElement {
     el(
       'button',
       { class: 'box-item', on: { click: () => c.open(item.id) } },
-      el('span', { class: 'box-name' }, item.recipe.name),
+      el('span', { class: 'box-name' }, displayName(item.recipe)),
+      item.recipe.variant ? el('span', { class: 'muted small' }, `from ${item.recipe.variant.baseName}`) : null,
       el('span', { class: 'muted small' }, meta.join(' · ')),
       item.tags.length ? el('span', { class: 'box-tags' }, item.tags.map((t) => `#${t}`).join(' ')) : null,
       item.notes ? el('span', { class: 'box-notes' }, item.notes) : null,

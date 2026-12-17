@@ -1,5 +1,5 @@
-import { detectAllergens } from '../lib/allergens';
-import { EMPTY_SHOPPING, normaliseTag, recipeId, type SavedRecipe, type ShoppingState } from '../lib/boxModel';
+import { allergensOf } from '../lib/allergens';
+import { EMPTY_SHOPPING, idOf, normaliseTag, type SavedRecipe, type ShoppingState } from '../lib/boxModel';
 import { loadBox, loadShopping, onBoxChanged, removeSaved, saveRecipe, saveShopping, updateSaved } from '../lib/boxStore';
 import { findRecipeNode } from '../lib/jsonld';
 import { REFRESH_MESSAGE, RING_STOP } from '../lib/messages';
@@ -56,7 +56,7 @@ function newView(recipe: Recipe, origin: 'page' | 'box'): ViewState {
   return {
     recipe,
     origin,
-    allergens: detectAllergens(recipe.ingredients),
+    allergens: allergensOf(recipe),
     allergenFocus: null,
     factor: 1,
     system: loadSystem(),
@@ -249,7 +249,7 @@ function listText(): string {
 // --------------------------------------------------------------------- actions
 
 function savedFor(view: ViewState): SavedRecipe | undefined {
-  const id = recipeId(view.recipe.sourceUrl, view.recipe.name);
+  const id = idOf(view.recipe);
   return box.find((b) => b.id === id);
 }
 
@@ -602,7 +602,7 @@ onBoxChanged(() => {
     box = b;
     shopping = s;
     // An opened recipe that was deleted (here or in another window) closes.
-    if (boxView && !box.some((item) => item.id === recipeId(boxView?.recipe.sourceUrl, boxView?.recipe.name ?? ''))) {
+    if (boxView && !box.some((item) => item.id === idOf(boxView!.recipe))) {
       boxView = null;
     }
     // While typing notes, our own debounced save lands here. Re-rendering would

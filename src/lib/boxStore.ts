@@ -1,5 +1,5 @@
 import type { Recipe } from './recipe';
-import { EMPTY_SHOPPING, recipeId, type SavedRecipe, type ShoppingState } from './boxModel';
+import { EMPTY_SHOPPING, idOf, type SavedRecipe, type ShoppingState } from './boxModel';
 
 // The recipe box and shopping list in chrome.storage.local: on this computer only,
 // kept until the extension is removed. One key per recipe, so editing one
@@ -16,7 +16,7 @@ export async function loadBox(): Promise<SavedRecipe[]> {
 }
 
 export async function saveRecipe(recipe: Recipe): Promise<SavedRecipe> {
-  const id = recipeId(recipe.sourceUrl, recipe.name);
+  const id = idOf(recipe);
   const key = RECIPE_PREFIX + id;
   const existing = (await chrome.storage.local.get(key))[key] as SavedRecipe | undefined;
   if (existing) return existing;

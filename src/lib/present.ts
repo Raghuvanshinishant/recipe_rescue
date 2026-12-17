@@ -1,4 +1,4 @@
-import { allergenSentence, detectAllergens } from './allergens';
+import { allergenSentence, allergensOf } from './allergens';
 import { formatMinutes } from './duration';
 import { formatQuantity } from './quantity';
 import type { Recipe, RecipeStep } from './recipe';
@@ -59,7 +59,7 @@ export function recipeToMarkdown(recipe: Recipe, p: Presentation): string {
   if (meta.length) lines.push(meta.join(' · '), '');
   const calories = caloriesLine(recipe, p.factor);
   if (calories) lines.push(calories, '');
-  const allergens = allergenSentence(detectAllergens(recipe.ingredients));
+  const allergens = allergenSentence(allergensOf(recipe));
   if (allergens) lines.push(`Allergens: ${allergens} (From ingredient names; check labels.)`, '');
 
   lines.push('## Ingredients', '');

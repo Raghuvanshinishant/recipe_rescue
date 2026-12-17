@@ -1,3 +1,4 @@
+import type { Recipe } from './recipe';
 // Common allergens spotted from ingredient names.
 //
 // Covers the US "big 9" (milk, egg, fish, shellfish, tree nuts, peanuts, wheat,
@@ -22,6 +23,8 @@ export interface AllergenHit {
   level: AllergenLevel;
   /** Indexes of the ingredient lines that triggered it, contains-lines first. */
   ingredients: number[];
+  source?: 'gemini';
+  reasons?: Record<number, string>;
 }
 
 interface Rule {
@@ -188,6 +191,11 @@ export function detectAllergens(ingredients: readonly string[]): AllergenHit[] {
       ingredients: [...hit.contains, ...hit.possible],
     }))
     .sort((a, b) => levelRank(a.level) - levelRank(b.level) || (ORDER.get(a.id) ?? 0) - (ORDER.get(b.id) ?? 0));
+}
+
+/** A translated version carries its base's hits; otherwise detect from the ingredients. */
+export function allergensOf(recipe: Recipe): AllergenHit[] {
+  return recipe.allergens ?? detectAllergens(recipe.ingredients);
 }
 
 /** "Contains: Dairy, Gluten. May contain: Mustard." — for copy and print. */
