@@ -1,5 +1,5 @@
 import { el } from './dom';
-import { meaningReady, type AiState } from './ai';
+import { aiReady, meaningReady, type AiState } from './ai';
 import { FIX_PROBLEMS } from '../lib/prompts';
 import type { VersionRequest } from '../lib/prompts';
 import type { Actions, ViewState } from './views';
@@ -67,15 +67,16 @@ export function renderSettings(state: AiState, h: SettingsHandlers): Node[] {
       el(
         'p',
         { class: 'note' },
-        "When Gemini is on, the recipe (or the page's text, or your photo) and what you asked are sent to Google — only when you press a ✨ button or save a recipe. Your key stays on this computer.",
+        "When Gemini is on, the recipe (or the page's text, or your photo) and what you asked are sent to Google — only when you press a ✨ button, add a photo (paste, drop or right-click), press Enter to search by meaning, run “Tag and index my saved recipes”, or save a recipe. Your key stays on this computer.",
       ),
     ),
   ];
 }
 
 function renderBackfill(state: AiState, h: Pick<SettingsHandlers, 'backfill' | 'cancelBackfill'>): HTMLElement | null {
-  if (!meaningReady()) return null;
   const b = state.backfill;
+  // A run in progress keeps its progress and Cancel on screen even if Gemini was just switched off.
+  if (!meaningReady() && !b?.running) return null;
   return el(
     'div',
     { class: 'backfill' },
@@ -94,7 +95,7 @@ function renderBackfill(state: AiState, h: Pick<SettingsHandlers, 'backfill' | '
 
 const SETTINGS_CODES = new Set(['no-key', 'off', 'bad-key', 'permission']);
 
-export function renderBusy(state: AiState, cancel: () => void, openSettings: () => void = () => undefined): HTMLElement | null {
+export function renderBusy(state: AiState, cancel: () => void, openSettings: () => void = () => undefined, dismiss: () => void = () => undefined): HTMLElement | null {
   if (state.busy) {
     return el(
       'div',
@@ -109,6 +110,7 @@ export function renderBusy(state: AiState, cancel: () => void, openSettings: () 
       { class: 'ai-bar error', attrs: { role: 'alert' } },
       el('span', {}, state.error),
       state.errorCode && SETTINGS_CODES.has(state.errorCode) ? el('button', { on: { click: openSettings } }, 'Settings') : null,
+      el('button', { class: 'link', attrs: { 'aria-label': 'Dismiss' }, on: { click: dismiss } }, '✕'),
     );
   }
   return null;
@@ -200,7 +202,7 @@ export function renderChangeMenu(a: Pick<Actions, 'makeVersion'>): HTMLElement {
       ),
     ),
     pick({ kind: 'rewrite' }, 'Rewrite the method'),
-    el('p', { class: 'hint' }, 'To swap an ingredient, tap ⇄ beside it.'),
+    aiReady() ? el('p', { class: 'hint' }, 'To swap an ingredient, tap ⇄ beside it.') : null,
   );
 }
 

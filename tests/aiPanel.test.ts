@@ -118,7 +118,8 @@ describe('runAi', () => {
     gemini.replyStatus(429, {});
     expect(await runAi('limited', job, () => true)).toBeUndefined();
     expect(ai.error).toContain('free limit');
-    await click('⚙'); // re-render shows the bar
+    cancelAi(); // re-renders without a tab change, which would now clear the error
+    await settle();
     expect(app().querySelector('.ai-bar.error')?.textContent).toContain('free limit');
   });
 });

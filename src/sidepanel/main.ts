@@ -20,7 +20,7 @@ import {
   type TimerMap,
 } from '../lib/timerStore';
 import type { UnitSystem } from '../lib/units';
-import { ai, bindPage, cancelAi, checkKey, initAi, askFix, checkHiddenAllergens, makeVersion, tagAndIndex, meaningSearch, backfill, cancelBackfill, readPageWithGemini, readPhotoWithGemini, aiReady, meaningReady, setEnabled, setKey, setModels } from './ai';
+import { ai, bindPage, cancelAi, checkKey, initAi, askFix, checkHiddenAllergens, makeVersion, tagAndIndex, meaningSearch, backfill, cancelBackfill, readPageWithGemini, readPhotoWithGemini, clearAiError, aiReady, meaningReady, setEnabled, setKey, setModels } from './ai';
 import { renderBusy, renderPinnedBar, renderSettings } from './aiViews';
 import { renderBox, renderNav, renderShopping, type Tab } from './boxViews';
 import { filterBox } from '../lib/boxModel';
@@ -172,6 +172,7 @@ async function readActiveTab(fromRefresh = false): Promise<void> {
   const node = findRecipeNode(payload.blocks);
   if (!node) {
     if (pageView?.mode === 'cook') return;
+    if (payload.url !== lastUrl) leavePage();
     clearPage();
     lastUrl = payload.url;
     return setPageMessage(
@@ -181,9 +182,16 @@ async function readActiveTab(fromRefresh = false): Promise<void> {
   }
 
   if (pageView?.mode === 'cook') setKeepAwake(false);
+  leavePage();
   lastUrl = payload.url;
   pageView = newView(normaliseRecipe(node, payload.url), 'page');
   if (tab === 'page') render();
+}
+
+/** The page view is being replaced: a Gemini call and an error about the old one are both stale. */
+function leavePage(): void {
+  cancelAi();
+  clearAiError();
 }
 
 function clearPage(): void {
@@ -300,7 +308,10 @@ function render(): void {
     });
   }
 
-  const busy = renderBusy(ai, cancelAi, () => goTo('settings'));
+  const busy = renderBusy(ai, cancelAi, () => goTo('settings'), () => {
+    clearAiError();
+    render();
+  });
   const pinnedBar =
     pinned && tab === 'page' && !cooking
       ? renderPinnedBar(() => {
@@ -336,6 +347,7 @@ function goTo(next: Tab): void {
   // Re-selecting the box tab from an open recipe goes back to the list.
   if (next === 'box' && tab === 'box') boxView = null;
   tab = next;
+  clearAiError(); // an error belongs to what the person was doing, not to the next tab
   confirmingDelete = null;
   render();
   window.scrollTo(0, 0);
@@ -457,7 +469,8 @@ const actions: Actions = {
     if (!view) return;
     view.mode = 'cook';
     view.fix = undefined;
-    ai.error = undefined;
+    cancelAi(); // a version still being fetched would throw the cook out of cook mode
+    clearAiError();
     // Resume at the first step not ticked off yet.
     const firstOpen = view.recipe.steps.findIndex((_s, i) => !view.doneStep.has(i));
     view.cookIndex = firstOpen === -1 ? 0 : firstOpen;
@@ -822,7 +835,7 @@ onBoxChanged(() => {
 });
 
 render();
-void Promise.all([loadTimers(), loadBox(), loadShopping(), initAi(render)]).then(([t, b, s]) => {
+void Promise.all([loadTimers(), loadBox(), loadShopping(), initAi(renderKeepingFocus)]).then(([t, b, s]) => {
   timers = t;
   box = b;
   shopping = s;

@@ -1,7 +1,7 @@
 import { embed, errorMessage, GeminiError, testKey, type GeminiErrorCode, type GeminiSettings } from '../lib/gemini';
 import { DEFAULT_EMBED_MODEL, DEFAULT_TEXT_MODEL } from '../lib/gemini';
 import { cacheGet, cacheKey, cachePut, loadEmbeddings, loadSettings, putEmbedding, saveSettings } from '../lib/geminiStore';
-import { idOf, normaliseTag, type SavedRecipe } from '../lib/boxModel';
+import { idOf, linesHash, normaliseTag, type SavedRecipe } from '../lib/boxModel';
 import { loadBox, loadSaved, updateSaved } from '../lib/boxStore';
 import { embeddingText, rankByMeaning } from '../lib/semantic';
 import { assertReady, generate } from '../lib/gemini';
@@ -87,6 +87,12 @@ export async function runAi<T>(
   }
 }
 
+/** Forgets the last error: it belonged to something the person has since moved on from. */
+export function clearAiError(): void {
+  ai.error = undefined;
+  ai.errorCode = undefined;
+}
+
 export function cancelAi(): void {
   counter++;
   controller?.abort();
@@ -98,6 +104,12 @@ export function cancelAi(): void {
 /** Call straight from the click handler: chrome.permissions.request needs the user gesture. */
 export async function setEnabled(on: boolean): Promise<void> {
   ai.keyStatus = undefined;
+  clearAiError();
+  if (!on) {
+    // Work already running must not keep calling Google after the person turned Gemini off.
+    cancelBackfill();
+    cancelAi();
+  }
   let granted = false;
   if (on) {
     try {
@@ -116,6 +128,7 @@ export async function setEnabled(on: boolean): Promise<void> {
 export async function setKey(key: string): Promise<void> {
   ai.settings = await saveSettings({ apiKey: key });
   ai.keyStatus = undefined;
+  clearAiError();
 }
 
 export async function setModels(text: string, embed: string): Promise<void> {
@@ -242,7 +255,8 @@ export async function makeVersion(req: VersionRequest): Promise<void> {
   const baseView = hooks?.view();
   if (!hooks || !baseView) return;
   const base = baseView.recipe;
-  const key = cacheKey(idOf(base), 'version', JSON.stringify(req));
+  // The ingredient hash keeps an answer from outliving an edit the site made to its recipe.
+  const key = cacheKey(`${idOf(base)}:${linesHash(base.ingredients)}`, 'version', JSON.stringify(req));
   const version = await runAi(
     versionLabel(base, req),
     async (signal) => {
@@ -264,7 +278,7 @@ export async function checkHiddenAllergens(view: ViewState): Promise<void> {
   const hooks = pageHooks;
   if (!hooks) return;
   const recipe = view.recipe;
-  const key = cacheKey(idOf(recipe), 'allergens');
+  const key = cacheKey(`${idOf(recipe)}:${linesHash(recipe.ingredients)}`, 'allergens');
   const finds = await runAi(
     'Checking for hidden allergens',
     async (signal) => {
@@ -379,15 +393,26 @@ export async function meaningSearch(raw: string, exclude: ReadonlySet<string>): 
 }
 
 let backfillControl: AbortController | undefined;
+// Set before the first await: two calls in the same tick must not both start a run.
+let backfillStarted = false;
 
 /** Tags and indexes every saved recipe that has no embedding yet, one at a time. Stops at the first error. */
 export async function backfill(): Promise<void> {
-  if (!meaningReady() || ai.backfill?.running) return;
+  if (!meaningReady() || backfillStarted || ai.backfill?.running) return;
+  backfillStarted = true;
   const settings = ai.settings;
   const control = new AbortController();
   backfillControl = control;
-  const items = (await loadBox()).sort((a, b) => b.savedAt - a.savedAt);
-  const have = await loadEmbeddings(settings.embedModel);
+  let items: SavedRecipe[];
+  let have: Awaited<ReturnType<typeof loadEmbeddings>>;
+  try {
+    items = (await loadBox()).sort((a, b) => b.savedAt - a.savedAt);
+    have = await loadEmbeddings(settings.embedModel);
+  } catch (e) {
+    backfillStarted = false; // a failed read must not wedge later runs
+    if (backfillControl === control) backfillControl = undefined;
+    throw e;
+  }
   const todo = items.filter((i) => !have.has(i.id));
   const total = items.length;
   let done = total - todo.length; // already indexed counts as done
@@ -404,7 +429,7 @@ export async function backfill(): Promise<void> {
         state.done = ++done;
       } catch (e) {
         // One unreadable answer must not wedge every later run on the same recipe.
-        if (!(e instanceof GeminiError && e.code === 'bad-answer')) throw e;
+        if (!(e instanceof GeminiError && (e.code === 'bad-answer' || e.code === 'blocked'))) throw e;
         skipped++;
       }
       onChange();
@@ -425,6 +450,7 @@ export async function backfill(): Promise<void> {
     };
   } finally {
     if (backfillControl === control) backfillControl = undefined;
+    backfillStarted = false;
   }
   onChange();
 }
