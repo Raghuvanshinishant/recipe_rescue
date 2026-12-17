@@ -45,7 +45,16 @@ export function idOf(recipe: Recipe): string {
   // Base id plus the request, not the name Gemini returned: two swaps of one line with
   // different substitutes, or a stacked version, must not collide. Not a URL fragment:
   // recipeId ignores those.
-  return v ? recipeId(undefined, `${v.baseId}#${v.request}`) : recipeId(recipe.sourceUrl, recipe.name);
+  if (v) return recipeId(undefined, `${v.baseId}#${v.request}`);
+  // A photo recipe has no URL, and Gemini often names it nothing or the same as another: the
+  // ingredient lines keep two of them apart. Recipes with a URL keep the ids they were saved under.
+  if (!recipe.sourceUrl) return recipeId(undefined, `${recipe.name}\n${recipe.ingredients.join('\n')}`);
+  return recipeId(recipe.sourceUrl, recipe.name);
+}
+
+/** Short fingerprint of a recipe's ingredient lines, for cache keys that must not outlive an edit. */
+export function linesHash(lines: readonly string[]): string {
+  return fnv1a(lines.join('\n'));
 }
 
 export function displayName(recipe: Recipe): string {

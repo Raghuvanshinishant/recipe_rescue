@@ -220,6 +220,25 @@ export function mergeHiddenAllergens(hits: readonly AllergenHit[], finds: readon
   return [...merged.values()].sort(byLevelThenOrder);
 }
 
+/** Joins two hit lists per allergen: lines are united, `contains` wins, reasons and the Gemini mark are kept. */
+export function mergeHits(a: readonly AllergenHit[], b: readonly AllergenHit[]): AllergenHit[] {
+  const merged = new Map<AllergenId, AllergenHit>();
+  for (const hit of [...a, ...b]) {
+    const have = merged.get(hit.id);
+    if (!have) {
+      const copy: AllergenHit = { ...hit, ingredients: [...hit.ingredients] };
+      if (hit.reasons) copy.reasons = { ...hit.reasons };
+      merged.set(hit.id, copy);
+      continue;
+    }
+    for (const i of hit.ingredients) if (!have.ingredients.includes(i)) have.ingredients.push(i);
+    if (hit.level === 'contains') have.level = 'contains';
+    if (hit.reasons) have.reasons = { ...have.reasons, ...hit.reasons };
+    if (hit.source) have.source = hit.source;
+  }
+  return [...merged.values()].sort(byLevelThenOrder);
+}
+
 /** A translated version carries its base's hits; otherwise detect from the ingredients. */
 export function allergensOf(recipe: Recipe): AllergenHit[] {
   return recipe.allergens ?? detectAllergens(recipe.ingredients);

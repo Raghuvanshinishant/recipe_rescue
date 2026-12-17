@@ -174,7 +174,8 @@ function renderFacts(s: ViewState, a: Actions): HTMLElement {
     const focused = s.allergenFocus === hit.id;
     const lines = hit.ingredients.map((i) => s.recipe.ingredients[i]).filter(Boolean).join('\n');
     const reasons = Object.values(hit.reasons ?? {}).join('\n');
-    const gemini = hit.source === 'gemini';
+    // A find merged into a name-based chip has reasons but no `source`; it is still Gemini's.
+    const gemini = hit.source === 'gemini' || Object.keys(hit.reasons ?? {}).length > 0;
     return el(
       'button',
       {
@@ -198,7 +199,7 @@ function renderFacts(s: ViewState, a: Actions): HTMLElement {
     s.allergens.some((h) => h.level === 'possible')
       ? el('p', { class: 'hint' }, '“?” means it often contains it — oats, hing and stock cubes can carry gluten.')
       : null,
-    s.allergens.some((h) => h.source === 'gemini') ? el('p', { class: 'hint' }, GEMINI_ALLERGEN_NOTE) : null,
+    s.allergens.some((h) => h.source === 'gemini' || Object.keys(h.reasons ?? {}).length > 0) ? el('p', { class: 'hint' }, GEMINI_ALLERGEN_NOTE) : null,
     el('p', { class: 'hint' }, ALLERGEN_DISCLAIMER),
     // The carried hits of a translated version can't be matched to its lines, so no check there.
     s.recipe.allergensUnchecked

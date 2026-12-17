@@ -1,5 +1,5 @@
 import { GeminiError } from './gemini';
-import { allergensOf } from './allergens';
+import { allergensOf, detectAllergens, mergeHits } from './allergens';
 import { idOf } from './boxModel';
 import { versionLabel, type GeminiRecipe, type VersionRequest } from './prompts';
 import type { Recipe, Variant } from './recipe';
@@ -39,7 +39,9 @@ export function recipeFromGemini(
     steps: steps.map((s) => {
       const step: Recipe['steps'][number] = { text: s.text };
       if (s.section) step.section = line(s.section);
-      if (s.timerMinutes?.length) step.timerMinutes = s.timerMinutes.filter((m) => m > 0);
+      const timers = (s.timerMinutes ?? []).filter((m) => m > 0);
+      // Leave it unset when nothing usable is left, so the English text fallback still finds the time.
+      if (timers.length) step.timerMinutes = timers;
       if (s.changed) step.changed = true;
       return step;
     }),
@@ -64,17 +66,36 @@ export function buildVersion(base: Recipe, req: VersionRequest, g: GeminiRecipe)
   if (req.kind !== 'diet' && req.kind !== 'swap') delete v.changed;
   // A translation rewrites every step, so a step mark would show all of them as changed.
   if (req.kind === 'translate') for (const step of v.steps) delete step.changed;
-  // Rewrite touches the method only: whatever the answer did to the ingredients is ignored.
-  if (req.kind === 'rewrite') v.ingredients = [...base.ingredients];
+  // The version is only as certain about its quantities as the base was.
+  if (base.origin) v.origin = base.origin;
+  else delete v.origin;
+  // Equipment and rewrite touch the method only: whatever the answer did to the ingredients is ignored.
+  if (req.kind === 'equipment' || req.kind === 'rewrite') v.ingredients = [...base.ingredients];
   // Diet and swap change what is in the food, so the page's nutrition no longer applies.
   if (base.nutrition && req.kind !== 'diet' && req.kind !== 'swap') v.nutrition = base.nutrition;
-  if (req.kind === 'translate') {
-    // Allergen detection only reads English: carry the base's hits across, line for line.
-    if (v.ingredients.length === base.ingredients.length) v.allergens = allergensOf(base);
-    else {
-      v.allergens = [];
-      v.allergensUnchecked = true;
-    }
-  }
+  carryAllergens(base, req, v);
   return v;
+}
+
+/** Allergen detection only reads English, so a version has to say when it cannot know. */
+function carryAllergens(base: Recipe, req: VersionRequest, v: Recipe): void {
+  const known = base.allergens !== undefined || base.allergensUnchecked === true;
+  if (req.kind === 'translate') {
+    const baseHits = allergensOf(base);
+    const sameLines = v.ingredients.length === base.ingredients.length;
+    // Base hits belong to base lines; they map onto the version only when the lines pair up.
+    v.allergens = mergeHits(sameLines ? baseHits : [], detectAllergens(v.ingredients));
+    if (!sameLines && (baseHits.length > 0 || base.allergensUnchecked)) v.allergensUnchecked = true;
+    return;
+  }
+  if (!known) return; // an English base: detecting from the version's own lines is right
+  if (req.kind === 'equipment' || req.kind === 'rewrite') {
+    // Same ingredient lines as the base, so its hits (and any "not checked") still hold.
+    if (base.allergens) v.allergens = base.allergens;
+    if (base.allergensUnchecked) v.allergensUnchecked = true;
+    return;
+  }
+  // Diet and swap change the lines, and the carried hits or the unchecked state cannot be re-derived.
+  v.allergens = [];
+  v.allergensUnchecked = true;
 }
