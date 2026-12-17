@@ -20,7 +20,7 @@ const answer = {
 // 1x1 transparent PNG. Canvas APIs are missing in happy-dom, so cropToPart sends it uncropped.
 const DATA_URL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
-const pending = { dataUrl: DATA_URL, rect: { x: 0, y: 0, width: 1, height: 1 }, dpr: 2 };
+const fresh = () => ({ dataUrl: DATA_URL, rect: { x: 0, y: 0, width: 1, height: 1 }, dpr: 2, at: Date.now() });
 
 function paste(target: Element | Document, file: File): void {
   const e = new Event('paste', { bubbles: true, cancelable: true });
@@ -42,7 +42,7 @@ describe('right-click an image', () => {
   it('a pendingImage in session storage makes exactly one Gemini call and pins the recipe', async () => {
     gemini.reply(answer);
     const before = gemini.calls.length;
-    await fake.storage.session.set({ [PENDING_IMAGE_KEY]: pending });
+    await fake.storage.session.set({ [PENDING_IMAGE_KEY]: fresh() });
     await settle();
     expect(gemini.calls.length).toBe(before + 1);
     const part = gemini.calls.at(-1)?.body.contents[0].parts.find((p: any) => p.inlineData);
@@ -58,7 +58,7 @@ describe('right-click an image', () => {
     await settle();
     expect(text()).toContain('Step 1 of 1');
     const before = gemini.calls.length;
-    await fake.storage.session.set({ [PENDING_IMAGE_KEY]: pending });
+    await fake.storage.session.set({ [PENDING_IMAGE_KEY]: fresh() });
     await settle();
     expect(gemini.calls.length).toBe(before);
     expect(fake.storage.session.data[PENDING_IMAGE_KEY]).toBeUndefined();

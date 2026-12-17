@@ -37,7 +37,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
       const located = found?.result;
       if (!located) return;
       const dataUrl = await chrome.tabs.captureVisibleTab(windowId, { format: 'png' });
-      await chrome.storage.session.set({ [PENDING_IMAGE_KEY]: { dataUrl, rect: located.rect, dpr: located.dpr } });
+      await chrome.storage.session.set({ [PENDING_IMAGE_KEY]: { dataUrl, rect: located.rect, dpr: located.dpr, at: Date.now() } });
     } catch {
       // Page not readable or capture refused: nothing to hand over.
     }
@@ -45,10 +45,12 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 });
 
 /** Runs in the page: must be self-contained. */
-function locateImage(srcUrl: string) {
+async function locateImage(srcUrl: string) {
   const img = [...document.images].find((i) => i.currentSrc === srcUrl || i.src === srcUrl);
   if (!img) return null;
-  img.scrollIntoView({ block: 'center', inline: 'nearest' });
+  // 'instant' beats a site's scroll-behavior: smooth; the frame wait lets the scroll paint before we measure and capture.
+  img.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+  await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
   const r = img.getBoundingClientRect();
   return { rect: { x: r.x, y: r.y, width: r.width, height: r.height }, dpr: window.devicePixelRatio };
 }

@@ -2,7 +2,7 @@ import { allergensOf } from '../lib/allergens';
 import { EMPTY_SHOPPING, idOf, normaliseTag, type SavedRecipe, type ShoppingState } from '../lib/boxModel';
 import { loadBox, loadShopping, onBoxChanged, removeSaved, saveRecipe, saveShopping, updateSaved } from '../lib/boxStore';
 import { findRecipeNode } from '../lib/jsonld';
-import { PENDING_IMAGE_KEY, REFRESH_MESSAGE, RING_STOP, type PendingImage } from '../lib/messages';
+import { PENDING_IMAGE_KEY, REFRESH_MESSAGE, PENDING_IMAGE_MAX_AGE_MS, RING_STOP, type PendingImage } from '../lib/messages';
 import { cropToPart } from './image';
 import { recipeToMarkdown } from '../lib/present';
 import { normaliseRecipe, type Recipe } from '../lib/recipe';
@@ -696,6 +696,8 @@ async function takePendingImage(value: unknown): Promise<void> {
   } finally {
     claiming = false;
   }
+  // Opened long after the click (the worker's open() failed): nothing was asked for now.
+  if (!(Date.now() - pending.at <= PENDING_IMAGE_MAX_AGE_MS)) return;
   if (current()?.mode === 'cook') return; // never replace a recipe being cooked
   void readPhotoWithGemini(await cropToPart(pending.dataUrl, pending.rect, pending.dpr));
 }

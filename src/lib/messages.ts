@@ -28,4 +28,9 @@ export interface PendingImage {
   /** The image's box in CSS pixels, relative to the viewport. */
   rect: { x: number; y: number; width: number; height: number };
   dpr: number;
+  /** Date.now() when the worker captured it; the panel ignores a capture older than 30 s. */
+  at: number;
 }
+
+/** A capture older than this is stale: the panel opened long after the click. */
+export const PENDING_IMAGE_MAX_AGE_MS = 30_000;
