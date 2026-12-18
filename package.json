@@ -1,6 +1,6 @@
 {
   "name": "recipe-rescue",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "description": "Chrome extension that turns cluttered recipe pages into a clean, scalable recipe card.",
   "type": "module",
