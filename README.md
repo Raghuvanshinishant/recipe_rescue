@@ -106,21 +106,29 @@ npm run build       # typecheck + build into dist/
 npm run dev         # rebuild on change
 ```
 
-### Benchmark: Gemini Flash vs Claude Haiku
+### Benchmark: Gemini vs an OpenRouter model
 
 `npm run bench` runs 12 baseline tasks (`bench/tasks.ts`), built with the panel's own prompt
-builders, on Gemini 3.8 Flash and Claude Haiku 5.5. It records success, valid-JSON rate (first
+builders, on a Gemini model and an OpenRouter model. It records success, valid-JSON rate (first
 answer and after the retry), latency (total and time to first streamed text), tokens and cost.
 It writes the table to [`docs/results.md`](docs/results.md) and the raw rows to
 `bench/results/latest.json`.
 
+The saved run compares Gemini 3.5 Flash-Lite with Nemotron 3.5 Super VL (free, through
+OpenRouter). The extension itself defaults to Gemini 3.8 Flash, which was overloaded on the day
+of the run; `docs/results.md` says so.
+
 ```bash
-cp .env.local.example .env.local   # then add GEMINI_API_KEY and ANTHROPIC_API_KEY; git ignores it
-npm run bench                       # 3 repeats per task; --repeats 1, --models claude, --tasks a,b
+cp .env.local.example .env.local   # then add GEMINI_API_KEY and OPENROUTER_API_KEY; git ignores it
+npm run bench                       # 3 repeats per task; --repeats 1, --models openrouter, --tasks a,b
+npm run bench -- --rescore          # re-apply the task checks to saved answers, no model calls
 ```
 
-Claude is used only here, through the official SDK (`bench/claude.ts`), with the same schema,
-validation and retry as the extension.
+`GEMINI_MODEL` and `OPENROUTER_MODEL` choose the models (defaults `gemini-3.8-flash` and
+`google/gemma-4-26b-a4b-it`). The OpenRouter model is used only here (`bench/openrouter.ts`),
+with the same schema as structured output, and the same validation and retry as the extension,
+so it must support structured outputs. A run that hits a daily limit keeps what it finished and
+says where it stopped.
 
 Load it in Chrome: `chrome://extensions` → turn on **Developer mode** → **Load unpacked** →
 choose `dist/`. After a rebuild, press the reload icon on the extension's card.
@@ -154,13 +162,13 @@ src/lib/                  pure logic, tested in Node
   share.ts                share sheet, WhatsApp text
   timerStore.ts           timers in chrome.storage.session + chrome.alarms
   gemini.ts               Gemini client: streamed generate with validate + one retry, embed, typed errors
-  schema.ts               validate an answer against its schema; JSON Schema for Claude; partial JSON for the preview
+  schema.ts               validate an answer against its schema; JSON Schema for the benchmark; partial JSON for the preview
   geminiStore.ts          Gemini settings, result cache, embeddings (chrome.storage.local)
   prompts.ts              one prompt + schema builder per Gemini feature
   geminiRecipe.ts         Gemini's answer → the Recipe shape
   semantic.ts             cosine ranking for search by meaning
 tests/                    vitest, with hand-written fixtures
-bench/                    two-model benchmark: tasks, Claude client, runner, raw results
+bench/                    two-model benchmark: tasks, OpenRouter client, runner, raw results
 docs/results.md           benchmark results table (written by npm run bench)
 docs/design/              design notes, e.g. the Gemini features design
 ```

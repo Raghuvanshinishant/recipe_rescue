@@ -184,6 +184,11 @@ Related: How to stay safe during heavy rain · Weather forecast for the week`,
 
 // ------------------------------------------------------------------ checks
 
+/** An animal product named without a plant-based qualifier: "ghee" fails, "vegan ghee" and "coconut milk" pass. */
+const ANIMAL = /\b(ghee|butter|cream|milk|yogh?urt|curd|paneer|honey)\b/i;
+const PLANT = /\b(vegan|plant[\s-]?based|dairy[\s-]?free|non[\s-]?dairy|coconut|soy|oat|almond|cashew|peanut|nut)\b/i;
+const hasAnimalProduct = (line: string) => ANIMAL.test(line) && !PLANT.test(line);
+
 const ingredientsOf = (g: GeminiRecipe) => (g.ingredients ?? []).map((l) => l.text);
 const stepsOf = (g: GeminiRecipe) => (g.steps ?? []).map((s) => s.text);
 const fail = (cond: boolean, why: string) => (cond ? null : why);
@@ -238,7 +243,7 @@ export const TASKS: BenchTask[] = [
     request: versionPrompt(dalTadka, { kind: 'diet', diet: 'Vegan' }),
     success: (g: GeminiRecipe) =>
       firstFailure(
-        fail(!ingredientsOf(g).some((l) => /\b(ghee|butter|cream|milk|yogh?urt|curd|paneer|honey)\b/i.test(l)), 'an animal product is still in the ingredients'),
+        fail(!ingredientsOf(g).some(hasAnimalProduct), 'an animal product is still in the ingredients'),
         fail((g.ingredients ?? []).some((l) => l.changed && /ghee/i.test(l.was ?? '')), 'the ghee line is not marked as changed'),
       ),
   },

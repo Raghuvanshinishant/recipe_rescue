@@ -13,7 +13,6 @@
     "bench": "node --env-file-if-exists=.env.local --import tsx bench/run.ts"
   },
   "devDependencies": {
-    "@anthropic-ai/sdk": "1.22.0",
     "@types/chrome": "0.3.9",
     "@types/node": "26.6.12",
     "happy-dom": "21.0.4",
