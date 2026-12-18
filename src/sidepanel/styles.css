@@ -343,7 +343,8 @@ button.danger { background: #b91c1c; border-color: #b91c1c; color: #fff; font-si
 .ai-retry { color: var(--accent); font-weight: 600; }
 .settings label.field { display: block; margin-top: 12px; font-weight: 600; font-size: 0.9rem; }
 .settings label.field input[type='text'],
-.settings label.field input[type='password'] { display: block; width: 100%; margin-top: 4px; box-sizing: border-box; }
+.settings label.field input[type='password'],
+.settings label.field select { display: block; width: 100%; margin-top: 4px; box-sizing: border-box; }
 .settings .switch { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-weight: 600; }
 .settings .note { color: var(--muted); font-size: 0.8rem; margin-top: 14px; }
 .settings .key-status { margin-left: 8px; font-size: 0.85rem; }

@@ -20,7 +20,7 @@ import {
   type TimerMap,
 } from '../lib/timerStore';
 import type { UnitSystem } from '../lib/units';
-import { ai, bindPage, cancelAi, checkKey, initAi, askFix, checkHiddenAllergens, makeVersion, tagAndIndex, meaningSearch, backfill, cancelBackfill, readPageWithGemini, readPhotoWithGemini, clearAiError, aiReady, meaningReady, setEnabled, setKey, setModels } from './ai';
+import { ai, bindPage, cancelAi, checkKey, initAi, askFix, checkHiddenAllergens, makeVersion, tagAndIndex, meaningSearch, backfill, cancelBackfill, readPageWithGemini, readPhotoWithGemini, clearAiError, aiReady, meaningReady, setEnabled, setKey, setModels, loadModels, chooseOtherModel } from './ai';
 import { patchPreview, renderBusy, renderPinnedBar, renderSettings } from './aiViews';
 import { renderBox, renderNav, renderShopping, type Tab } from './boxViews';
 import { filterBox } from '../lib/boxModel';
@@ -232,10 +232,12 @@ function render(): void {
       ),
     ];
   } else if (tab === 'settings') {
+    if (aiReady() && !ai.models) void loadModels();
     body = renderSettings(ai, {
       setEnabled: (on) => void setEnabled(on),
       setKey: (key) => void setKey(key),
       setModels: (text, embed) => void setModels(text, embed),
+      otherModel: chooseOtherModel,
       checkKey: () => void checkKey(),
       openKeyPage: () => void chrome.tabs.create({ url: 'https://aistudio.google.com/apikey' }),
       backfill: () => void backfill(),

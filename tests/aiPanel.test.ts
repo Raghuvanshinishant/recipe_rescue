@@ -78,6 +78,57 @@ describe('Gemini settings', () => {
     expect(text()).toContain("Gemini didn't accept the API key");
   });
 
+  it('lists the key\'s models in dropdowns, saves a choice, and offers Other…', async () => {
+    gemini.modelList([
+      { name: 'models/gemini-3.8-flash', displayName: 'Gemini 3.8 Flash', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-3.5-flash-lite', displayName: 'Gemini 3.5 Flash-Lite', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-embedding-2', displayName: 'Gemini Embedding 2', supportedGenerationMethods: ['embedContent', 'asyncBatchEmbedContent'] },
+    ]);
+    ai.models = undefined;
+    await click('⚙');
+    await settle();
+    const select = (label: string) => app().querySelector(`select[aria-label="${label}"]`) as HTMLSelectElement;
+    expect([...select('Text model').options].map((o) => o.textContent)).toEqual(['Gemini 3.8 Flash', 'Gemini 3.5 Flash-Lite', 'Other…']);
+    expect(select('Text model').value).toBe('gemini-3.8-flash');
+    expect(select('Embedding model').value).toBe('gemini-embedding-2');
+
+    select('Text model').value = 'gemini-3.5-flash-lite';
+    select('Text model').dispatchEvent(new Event('change'));
+    await settle();
+    expect(fake.storage.local.data[SETTINGS_KEY]).toMatchObject({ textModel: 'gemini-3.5-flash-lite', embedModel: 'gemini-embedding-2' });
+
+    select('Text model').value = '__other__';
+    select('Text model').dispatchEvent(new Event('change'));
+    await settle();
+    const box = app().querySelector('input[aria-label="Text model"]') as HTMLInputElement;
+    expect(box.value).toBe('gemini-3.5-flash-lite');
+    expect(select('Embedding model')).not.toBeNull();
+    expect(fake.storage.local.data[SETTINGS_KEY]).toMatchObject({ textModel: 'gemini-3.5-flash-lite' });
+
+    box.value = 'gemini-custom';
+    box.dispatchEvent(new Event('change'));
+    await settle();
+    expect(fake.storage.local.data[SETTINGS_KEY]).toMatchObject({ textModel: 'gemini-custom' });
+  });
+
+  it('keeps a saved model the list lacks, and falls back to text boxes when the list fails', async () => {
+    ai.models = undefined;
+    await click('⚙');
+    await settle();
+    const textModel = app().querySelector('select[aria-label="Text model"]') as HTMLSelectElement;
+    expect(textModel.value).toBe('gemini-custom');
+    expect(textModel.options[0]!.textContent).toBe('gemini-custom (current)');
+
+    gemini.modelList({ status: 500 });
+    ai.models = undefined;
+    await click('⚙');
+    await settle();
+    expect(app().querySelector('select')).toBeNull();
+    expect((app().querySelector('input[aria-label="Text model"]') as HTMLInputElement).value).toBe('gemini-custom');
+    expect(text()).toContain("Couldn't load the model list from Gemini");
+    gemini.modelList([]);
+  });
+
   it('opens the key page in a new tab', async () => {
     (app().querySelector('a') as HTMLAnchorElement).click();
     expect(fake.tabs.create).toHaveBeenCalledWith({ url: 'https://aistudio.google.com/apikey' });

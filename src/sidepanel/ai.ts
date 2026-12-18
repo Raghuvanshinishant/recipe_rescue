@@ -1,4 +1,4 @@
-import { embed, errorMessage, GeminiError, testKey, type GeminiErrorCode, type GeminiSettings } from '../lib/gemini';
+import { embed, errorMessage, GeminiError, listModels, testKey, type GeminiErrorCode, type GeminiSettings, type ModelChoice } from '../lib/gemini';
 import { DEFAULT_EMBED_MODEL, DEFAULT_TEXT_MODEL } from '../lib/gemini';
 import { cacheGet, cacheKey, cachePut, loadEmbeddings, loadSettings, putEmbedding, saveSettings } from '../lib/geminiStore';
 import { idOf, linesHash, normaliseTag, type SavedRecipe } from '../lib/boxModel';
@@ -25,6 +25,16 @@ export interface AiState {
   meaning?: { query: string; ids: string[]; pending: boolean; error?: string };
   /** Back-fill of tags and embeddings for the saved recipes. */
   backfill?: { running: boolean; done: number; total: number; message?: string };
+  /** The models the key can use, for the Settings dropdowns. Unset until Settings asks; cleared when the key or the switch changes. */
+  models?: ModelsState;
+}
+
+export interface ModelsState {
+  status: 'loading' | 'ready' | 'failed';
+  text: ModelChoice[];
+  embed: ModelChoice[];
+  /** The person chose "Other…": that field is a text box again. */
+  other: { text: boolean; embed: boolean };
 }
 
 export const GEMINI_ORIGIN = 'https://generativelanguage.googleapis.com/*';
@@ -138,6 +148,7 @@ export async function setEnabled(on: boolean): Promise<void> {
     if (!granted) ai.keyStatus = errorMessage('permission');
   }
   ai.settings = await saveSettings({ enabled: on && granted });
+  ai.models = undefined;
   onChange();
 }
 
@@ -145,12 +156,35 @@ export async function setEnabled(on: boolean): Promise<void> {
 // happens as the person clicks "Test key"; replacing the button then would swallow the click.
 export async function setKey(key: string): Promise<void> {
   ai.settings = await saveSettings({ apiKey: key });
+  ai.models = undefined;
   ai.keyStatus = undefined;
   clearAiError();
 }
 
 export async function setModels(text: string, embed: string): Promise<void> {
   ai.settings = await saveSettings({ textModel: text, embedModel: embed });
+}
+
+/** Fetches the models the key can use. A key or switch change while it runs discards the answer. */
+export async function loadModels(): Promise<void> {
+  const mine: ModelsState = { status: 'loading', text: [], embed: [], other: { text: false, embed: false } };
+  ai.models = mine;
+  let next: ModelsState;
+  try {
+    next = { ...mine, status: 'ready', ...(await listModels(ai.settings)) };
+  } catch {
+    next = { ...mine, status: 'failed' };
+  }
+  if (ai.models !== mine) return;
+  ai.models = next;
+  onChange();
+}
+
+/** "Other…" in a model dropdown: that field becomes a text box. */
+export function chooseOtherModel(which: 'text' | 'embed'): void {
+  if (!ai.models) return;
+  ai.models.other[which] = true;
+  onChange();
 }
 
 export async function checkKey(): Promise<void> {

@@ -5,6 +5,8 @@ import { vi } from 'vitest';
 // aborted, as a real fetch would), so tests can exercise abort and timeout.
 // A 200 answer to a :streamGenerateContent request is served as server-sent
 // events, one `data:` event per chunk, the way Gemini streams with alt=sse.
+// The model list (GET .../v1beta/models?...) is answered apart from the queue,
+// since Settings fetches it whenever it opens: set it with modelList().
 
 export interface FakeCall {
   url: string;
@@ -21,10 +23,16 @@ const answer = (text: string) => ({ candidates: [{ content: { parts: [{ text }] 
 export function installFakeGemini() {
   const queue: Canned[] = [];
   const calls: FakeCall[] = [];
+  const modelCalls: FakeCall[] = [];
+  let models: { status: number; body: unknown } = { status: 200, body: { models: [] } };
 
   const fake = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const headers: Record<string, string> = {};
     new Headers(init?.headers).forEach((v, k) => (headers[k.toLowerCase()] = v));
+    if (/\/v1beta\/models(\?|$)/.test(String(input))) {
+      modelCalls.push({ url: String(input), method: (init?.method ?? 'GET').toUpperCase(), headers, body: undefined });
+      return Promise.resolve(new Response(JSON.stringify(models.body), { status: models.status, headers: { 'content-type': 'application/json' } }));
+    }
     calls.push({
       url: String(input),
       method: (init?.method ?? 'GET').toUpperCase(),
@@ -55,6 +63,12 @@ export function installFakeGemini() {
 
   return {
     calls,
+    /** Requests for the model list, kept apart from `calls`. */
+    modelCalls,
+    /** What the model list answers from now on: the models array, or a failing status. */
+    modelList(list: unknown[] | { status: number }) {
+      models = Array.isArray(list) ? { status: 200, body: { models: list } } : { status: list.status, body: {} };
+    },
     /** Drops replies nobody consumed (a cancelled request leaves its answer queued). */
     clearQueue() {
       queue.length = 0;

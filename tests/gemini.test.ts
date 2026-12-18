@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GeminiError, embed, errorMessage, generate, generateDetailed, testKey, type GeminiErrorCode, type GeminiSettings } from '../src/lib/gemini';
+import { GeminiError, embed, errorMessage, generate, generateDetailed, listModels, testKey, type GeminiErrorCode, type GeminiSettings } from '../src/lib/gemini';
 import { installFakeGemini } from './helpers/fakeGemini';
 import type { Schema } from '../src/lib/schema';
 
@@ -171,6 +171,72 @@ describe('testKey', () => {
     const fake = installFakeGemini();
     fake.replyStatus(403);
     expect(await codeOf(testKey(settings))).toBe('bad-key');
+  });
+});
+
+describe('listModels', () => {
+  const model = (id: string, methods: string[], displayName?: string) => ({ name: `models/${id}`, displayName, supportedGenerationMethods: methods });
+  const pages = (...bodies: unknown[]) => {
+    const urls: string[] = [];
+    const headers: string[] = [];
+    const fetchImpl = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      urls.push(String(url));
+      headers.push(new Headers(init?.headers).get('x-goog-api-key') ?? '');
+      return new Response(JSON.stringify(bodies.shift() ?? {}), { status: 200 });
+    }) as unknown as typeof fetch;
+    return { urls, headers, fetchImpl };
+  };
+
+  it('splits text and embedding models, drops speech, image, transcription and non-Gemini models, newest first', async () => {
+    const { urls, headers, fetchImpl } = pages({
+      models: [
+        model('gemini-3.5-flash-lite', ['generateContent', 'countTokens'], 'Gemini 3.5 Flash-Lite'),
+        model('gemini-3.8-flash', ['generateContent'], 'Gemini 3.8 Flash'),
+        model('gemini-3.10-pro', ['generateContent'], 'Gemini 3.10 Pro'),
+        model('gemini-3.8-flash-tts', ['generateContent'], 'TTS'),
+        model('gemini-3.8-flash-image', ['generateContent'], 'Image'),
+        model('gemini-nano-banana-3', ['generateContent'], 'Nano Banana 3'),
+        model('gemini-3.5-transcribe', ['generateContent'], 'Transcribe'),
+        model('gemini-flash-latest', ['generateContent'], 'Gemini Flash Latest'),
+        model('gemini-3.8-flash-preview', ['generateContent'], 'Gemini 3.8 Flash Preview'),
+        model('gemini-live-3.8', ['bidiGenerateContent'], 'Live'),
+        model('gemma-4-26b-it', ['generateContent'], 'Gemma'),
+        model('gemini-embedding-2', ['embedContent', 'asyncBatchEmbedContent'], 'Gemini Embedding 2'),
+        model('gemini-embedding-001', ['embedContent', 'asyncBatchEmbedContent'], 'Gemini Embedding 001'),
+      ],
+    });
+    const lists = await listModels(settings, { fetchImpl });
+    expect(lists.text.map((m) => m.id)).toEqual([
+      'gemini-3.10-pro',
+      'gemini-3.8-flash',
+      'gemini-3.8-flash-preview',
+      'gemini-3.5-flash-lite',
+      'gemini-flash-latest',
+    ]);
+    expect(lists.text[1]).toEqual({ id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' });
+    expect(lists.embed).toEqual([
+      { id: 'gemini-embedding-2', name: 'Gemini Embedding 2' },
+      { id: 'gemini-embedding-001', name: 'Gemini Embedding 001' },
+    ]);
+    expect(urls).toEqual(['https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000']);
+    expect(headers).toEqual(['K123']);
+  });
+
+  it('follows the next page token', async () => {
+    const { urls, fetchImpl } = pages(
+      { models: [model('gemini-3.8-flash', ['generateContent'])], nextPageToken: 'p/2' },
+      { models: [model('gemini-embedding-2', ['embedContent'])] },
+    );
+    const lists = await listModels(settings, { fetchImpl });
+    expect(lists.text.map((m) => m.id)).toEqual(['gemini-3.8-flash']);
+    expect(lists.embed.map((m) => m.id)).toEqual(['gemini-embedding-2']);
+    expect(urls[1]).toBe('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000&pageToken=p%2F2');
+  });
+
+  it('fails like any call: no request without a key, bad-key on a 403', async () => {
+    expect(await codeOf(listModels({ ...settings, apiKey: ' ' }))).toBe('no-key');
+    const fetchImpl = vi.fn(async () => new Response('{}', { status: 403 })) as unknown as typeof fetch;
+    expect(await codeOf(listModels(settings, { fetchImpl }))).toBe('bad-key');
   });
 });
 

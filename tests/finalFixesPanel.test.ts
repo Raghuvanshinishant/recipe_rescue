@@ -153,7 +153,7 @@ describe('items 2, 10, 16: back-fill', () => {
 
   it('item 2: progress and Cancel show while it runs, even when Gemini is not ready', () => {
     const state = { settings: { ...ai.settings, enabled: false }, backfill: { running: true, done: 1, total: 3 } } as typeof ai;
-    const nodes = renderSettings(state, { setEnabled() {}, setKey() {}, setModels() {}, checkKey() {}, openKeyPage() {}, backfill() {}, cancelBackfill() {} });
+    const nodes = renderSettings(state, { setEnabled() {}, setKey() {}, setModels() {}, otherModel() {}, checkKey() {}, openKeyPage() {}, backfill() {}, cancelBackfill() {} });
     const html = nodes.map((n) => n.textContent).join('');
     expect(html).toContain('Indexing 1 of 3…');
     expect(html).toContain('Cancel');

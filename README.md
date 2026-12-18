@@ -59,8 +59,10 @@ block instead of scraping the page, so it works the same on any site that publis
 Off by default. Turn it on in ⚙ Settings: paste a free key from
 [Google AI Studio](https://aistudio.google.com/apikey), switch **Use Gemini** on, and allow the
 Gemini host when Chrome asks. **Test key** checks it. The key is kept in `chrome.storage.local`
-on this computer. Model names are two fields in Settings (defaults `gemini-3.8-flash` and
-`gemini-embedding-2`); change them if Google renames a model.
+on this computer. Settings has two model dropdowns (defaults `gemini-3.8-flash` and
+`gemini-embedding-2`), filled from Gemini's list of the models your key can use, newest first.
+**Other…** turns either one into a text box for a model the list leaves out; if the list can't
+be loaded, both are text boxes.
 
 What it adds:
 

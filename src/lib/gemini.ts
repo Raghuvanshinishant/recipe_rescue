@@ -289,6 +289,68 @@ export async function embed(texts: string[], settings: GeminiSettings, opts: Cal
   return list.map((e: any) => e.values as number[]);
 }
 
+export interface ModelChoice {
+  /** What the settings store and the URLs use, e.g. `gemini-3.8-flash`. */
+  id: string;
+  /** Gemini's display name, e.g. "Gemini 3.8 Flash"; the id when there is none. */
+  name: string;
+}
+export interface ModelLists { text: ModelChoice[]; embed: ModelChoice[] }
+
+// Gemini models that generate, but not the kind of answer the panel asks for:
+// speech, images, music, live audio, transcription. Names are matched because the
+// list has no field for it (checked against the live list on 2026-12-18).
+const NOT_FOR_ANSWERS = /tts|image|banana|audio|live|transcribe|robotics|computer-use/i;
+const MAX_PAGES = 5;
+
+/** The first version number in a model id: `gemini-3.10-pro` → [3, 10], `gemini-embedding-001` → [1]. */
+function versionOf(id: string): number[] | undefined {
+  const m = id.match(/-(\d+(?:\.\d+)*)(?=-|$)/);
+  return m ? m[1]!.split('.').map(Number) : undefined;
+}
+
+/** Newest version first; a preview after its release; aliases with no version (`gemini-flash-latest`) last. */
+function byVersion(a: ModelChoice, b: ModelChoice): number {
+  const va = versionOf(a.id);
+  const vb = versionOf(b.id);
+  if (va && !vb) return -1;
+  if (!va && vb) return 1;
+  for (let i = 0; va && vb && i < Math.max(va.length, vb.length); i++) {
+    const d = (vb[i] ?? 0) - (va[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  const pa = a.id.includes('preview') ? 1 : 0;
+  const pb = b.id.includes('preview') ? 1 : 0;
+  return pa - pb || a.id.localeCompare(b.id);
+}
+
+/**
+ * The models this key can use, from Gemini's model list, newest version first.
+ * Text: Gemini models that answer through generateContent, as the panel calls them.
+ * Embedding: models that embed (the list names embedContent, not the batch call search uses).
+ */
+export async function listModels(settings: GeminiSettings, opts: CallOpts = {}): Promise<ModelLists> {
+  assertReady(settings);
+  const text: ModelChoice[] = [];
+  const embed: ModelChoice[] = [];
+  let pageToken = '';
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const query = `pageSize=1000${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`;
+    const data = await call(`${BASE.slice(0, -1)}?${query}`, { method: 'GET' }, settings, opts);
+    for (const m of Array.isArray(data?.models) ? data.models : []) {
+      const id = typeof m?.name === 'string' ? m.name.replace(/^models\//, '') : '';
+      if (!id) continue;
+      const methods: unknown[] = Array.isArray(m.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
+      const name = typeof m.displayName === 'string' && m.displayName.trim() ? m.displayName.trim() : id;
+      if (methods.includes('embedContent') || methods.includes('batchEmbedContents')) embed.push({ id, name });
+      else if (methods.includes('generateContent') && id.startsWith('gemini-') && !NOT_FOR_ANSWERS.test(id)) text.push({ id, name });
+    }
+    pageToken = typeof data?.nextPageToken === 'string' ? data.nextPageToken : '';
+    if (!pageToken) break;
+  }
+  return { text: text.sort(byVersion), embed: embed.sort(byVersion) };
+}
+
 /** Cheap key check: GET the text model's metadata. */
 export async function testKey(settings: GeminiSettings, fetchImpl?: typeof fetch): Promise<void> {
   assertReady(settings);

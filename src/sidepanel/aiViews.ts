@@ -3,12 +3,15 @@ import { aiReady, meaningReady, type AiState } from './ai';
 import { FIX_PROBLEMS } from '../lib/prompts';
 import { parsePartialJson } from '../lib/schema';
 import type { VersionRequest } from '../lib/prompts';
+import type { ModelChoice } from '../lib/gemini';
 import type { Actions, ViewState } from './views';
 
 export interface SettingsHandlers {
   setEnabled(on: boolean): void;
   setKey(key: string): void;
   setModels(text: string, embed: string): void;
+  /** "Other…" chosen in a model dropdown. */
+  otherModel(which: 'text' | 'embed'): void;
   checkKey(): void;
   openKeyPage(): void;
   backfill(): void;
@@ -16,9 +19,12 @@ export interface SettingsHandlers {
 }
 
 export function renderSettings(state: AiState, h: SettingsHandlers): Node[] {
-  const text = el('input', { attrs: { type: 'text', value: state.settings.textModel, 'aria-label': 'Text model' } });
-  const embed = el('input', { attrs: { type: 'text', value: state.settings.embedModel, 'aria-label': 'Embedding model' } });
-  const saveModels = () => h.setModels(text.value, embed.value);
+  const m = state.models?.status === 'ready' ? state.models : undefined;
+  const text = modelControl('Text model', state.settings.textModel, m && !m.other.text ? m.text : [], () => h.otherModel('text'));
+  const embed = modelControl('Embedding model', state.settings.embedModel, m && !m.other.embed ? m.embed : [], () => h.otherModel('embed'));
+  const saveModels = () => {
+    if (text.value !== OTHER && embed.value !== OTHER) h.setModels(text.value, embed.value);
+  };
   text.addEventListener('change', saveModels);
   embed.addEventListener('change', saveModels);
 
@@ -64,6 +70,10 @@ export function renderSettings(state: AiState, h: SettingsHandlers): Node[] {
       ),
       el('label', { class: 'field' }, 'Text model', text),
       el('label', { class: 'field' }, 'Embedding model', embed),
+      state.models?.status === 'loading' ? el('p', { class: 'small', attrs: { role: 'status' } }, 'Loading the models your key can use…') : null,
+      state.models?.status === 'failed'
+        ? el('p', { class: 'small', attrs: { role: 'status' } }, "Couldn't load the model list from Gemini. Type a model name instead.")
+        : null,
       renderBackfill(state, h),
       el(
         'p',
@@ -72,6 +82,23 @@ export function renderSettings(state: AiState, h: SettingsHandlers): Node[] {
       ),
     ),
   ];
+}
+
+const OTHER = '__other__';
+
+/** A dropdown of the key's models with "Other…" last; a text box when there is no list or "Other…" was chosen. */
+function modelControl(label: string, value: string, list: ModelChoice[], onOther: () => void): HTMLInputElement | HTMLSelectElement {
+  if (list.length === 0) return el('input', { attrs: { type: 'text', value, 'aria-label': label } });
+  const select = el('select', { attrs: { 'aria-label': label } });
+  // A saved model the list doesn't offer (typed earlier, or since retired) stays selectable rather than silently changing.
+  if (!list.some((c) => c.id === value)) select.append(el('option', { attrs: { value } }, `${value} (current)`));
+  for (const c of list) select.append(el('option', { attrs: { value: c.id, title: c.id } }, c.name));
+  select.append(el('option', { attrs: { value: OTHER } }, 'Other…'));
+  select.value = value;
+  select.addEventListener('change', () => {
+    if (select.value === OTHER) onOther();
+  });
+  return select;
 }
 
 function renderBackfill(state: AiState, h: Pick<SettingsHandlers, 'backfill' | 'cancelBackfill'>): HTMLElement | null {
