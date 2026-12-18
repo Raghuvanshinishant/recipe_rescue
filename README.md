@@ -116,9 +116,18 @@ answer and after the retry), latency (total and time to first streamed text), to
 It writes the table to [`docs/results.md`](docs/results.md) and the raw rows to
 `bench/results/latest.json`.
 
-The saved run compares Gemini 3.5 Flash-Lite with Nemotron 3.5 Super VL (free, through
-OpenRouter). The extension itself defaults to Gemini 3.8 Flash, which was overloaded on the day
-of the run; `docs/results.md` says so.
+Results from 18 Dec 2026, 12 tasks × 3 runs per model (full table in [`docs/results.md`](docs/results.md)):
+
+|  | Gemini 3.5 Flash-Lite | Nemotron 3.5 Super VL (free, OpenRouter) |
+| --- | --- | --- |
+| Success | 94% (34/36) | 75% (27/36) |
+| Valid JSON, first answer | 75% (27/36) | 81% (29/36) |
+| Valid JSON, after one retry | 94% (34/36) | 81% (29/36) |
+| Latency, median / p95 | 5.1 s / 12.6 s | 59.4 s / 134.8 s |
+| Cost, whole run | $0.034 (list price) | $0 |
+
+The extension itself defaults to Gemini 3.8 Flash, which was overloaded on the day of the run,
+so the benchmark used 3.5 Flash-Lite.
 
 ```bash
 cp .env.local.example .env.local   # then add GEMINI_API_KEY and OPENROUTER_API_KEY; git ignores it
