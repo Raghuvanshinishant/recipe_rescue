@@ -1,6 +1,6 @@
 # Gemini features — design
 
-Date: 2026-12-17 · Status: draft for approval · Extension version at start: 0.4.0
+Date: 2026-12-17 · Status: built in v0.5.0 · Extension version at start: 0.4.0
 
 ## Intent
 

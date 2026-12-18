@@ -80,6 +80,13 @@ What it adds:
 - **Tags and search by meaning**: saving suggests tags; press Enter in the box search to also
   find recipes by meaning. **Tag and index my saved recipes** in Settings back-fills old ones.
 
+**Streaming and checked answers.** Answers stream in: the bar under *Asking Gemini…* shows the
+recipe name, how many ingredients and steps have arrived and the line being written. Every
+answer must be JSON that matches the feature's schema (`src/lib/prompts.ts`). Gemini is asked
+for that schema as structured output, and the panel validates each answer itself. If an
+answer fails, the panel sends the validation errors back and asks once more; a second bad
+answer shows *Gemini's answer didn't make sense*.
+
 Changed recipes open as a version with a ↩ Original button. Scaling, units, timers, cook mode,
 copy, print, share, the shopping list and ☆ Save all work on them.
 
@@ -98,6 +105,22 @@ npm test            # unit tests + a side panel walkthrough in happy-dom with a 
 npm run build       # typecheck + build into dist/
 npm run dev         # rebuild on change
 ```
+
+### Benchmark: Gemini Flash vs Claude Haiku
+
+`npm run bench` runs 12 baseline tasks (`bench/tasks.ts`), built with the panel's own prompt
+builders, on Gemini 3.8 Flash and Claude Haiku 5.5. It records success, valid-JSON rate (first
+answer and after the retry), latency (total and time to first streamed text), tokens and cost.
+It writes the table to [`docs/results.md`](docs/results.md) and the raw rows to
+`bench/results/latest.json`.
+
+```bash
+cp .env.local.example .env.local   # then add GEMINI_API_KEY and ANTHROPIC_API_KEY; git ignores it
+npm run bench                       # 3 repeats per task; --repeats 1, --models claude, --tasks a,b
+```
+
+Claude is used only here, through the official SDK (`bench/claude.ts`), with the same schema,
+validation and retry as the extension.
 
 Load it in Chrome: `chrome://extensions` → turn on **Developer mode** → **Load unpacked** →
 choose `dist/`. After a rebuild, press the reload icon on the extension's card.
@@ -130,12 +153,16 @@ src/lib/                  pure logic, tested in Node
   shopping.ts             merge ingredients, aisles, list text
   share.ts                share sheet, WhatsApp text
   timerStore.ts           timers in chrome.storage.session + chrome.alarms
-  gemini.ts               Gemini client: generate, embed, typed errors, default models
+  gemini.ts               Gemini client: streamed generate with validate + one retry, embed, typed errors
+  schema.ts               validate an answer against its schema; JSON Schema for Claude; partial JSON for the preview
   geminiStore.ts          Gemini settings, result cache, embeddings (chrome.storage.local)
   prompts.ts              one prompt + schema builder per Gemini feature
   geminiRecipe.ts         Gemini's answer → the Recipe shape
   semantic.ts             cosine ranking for search by meaning
 tests/                    vitest, with hand-written fixtures
+bench/                    two-model benchmark: tasks, Claude client, runner, raw results
+docs/results.md           benchmark results table (written by npm run bench)
+docs/design/              design notes, e.g. the Gemini features design
 ```
 
 ## Known limits
@@ -149,7 +176,8 @@ tests/                    vitest, with hand-written fixtures
 - Shopping list merging is by name: "toor dal" and "arhar dal" stay separate, and volume
   and weight of the same thing are listed side by side ("1 cup + 200 g flour").
 - Allergens are matched by name: "2 tbsp curry paste" or "1 cup store-bought pesto" can hide
-  allergens the name doesn't show. Sulphites and lupin are not covered.
+  allergens the name doesn't show, unless you run ✨ Check hidden allergens. Sulphites and lupin
+  are not covered.
 
 ## Roadmap
 
