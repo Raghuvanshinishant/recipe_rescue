@@ -1,6 +1,6 @@
 {
   "name": "recipe-rescue",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "description": "Chrome extension that turns cluttered recipe pages into a clean, scalable recipe card.",
   "type": "module",
@@ -9,11 +9,15 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "bench": "node --env-file-if-exists=.env.local --import tsx bench/run.ts"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "1.22.0",
     "@types/chrome": "0.3.9",
+    "@types/node": "26.6.12",
     "happy-dom": "21.0.4",
+    "tsx": "4.23.16",
     "typescript": "7.0.2",
     "vite": "8.4.0",
     "vitest": "5.1.1"
