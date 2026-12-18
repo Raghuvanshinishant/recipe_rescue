@@ -3,6 +3,8 @@ import { vi } from 'vitest';
 // Stubs globalThis.fetch with a FIFO queue of canned responses. An empty queue
 // returns a promise that never resolves (it rejects only if the request is
 // aborted, as a real fetch would), so tests can exercise abort and timeout.
+// A 200 answer to a :streamGenerateContent request is served as server-sent
+// events, one `data:` event per chunk, the way Gemini streams with alt=sse.
 
 export interface FakeCall {
   url: string;
@@ -11,7 +13,10 @@ export interface FakeCall {
   body: any;
 }
 
-type Canned = { status: number; body: unknown } | { reject: unknown };
+type Canned = { status: number; body: unknown } | { chunks: unknown[] } | { reject: unknown };
+
+const sse = (chunks: unknown[]) => chunks.map((c) => `data: ${JSON.stringify(c)}\r\n\r\n`).join('');
+const answer = (text: string) => ({ candidates: [{ content: { parts: [{ text }] }, finishReason: 'STOP' }] });
 
 export function installFakeGemini() {
   const queue: Canned[] = [];
@@ -37,6 +42,11 @@ export function installFakeGemini() {
       });
     }
     if ('reject' in next) return Promise.reject(next.reject);
+    const streaming = String(input).includes(':streamGenerateContent');
+    if ('chunks' in next || (streaming && next.status === 200)) {
+      const chunks = 'chunks' in next ? next.chunks : [next.body];
+      return Promise.resolve(new Response(sse(chunks), { status: 200, headers: { 'content-type': 'text/event-stream' } }));
+    }
     return Promise.resolve(
       new Response(JSON.stringify(next.body), { status: next.status, headers: { 'content-type': 'application/json' } }),
     );
@@ -51,15 +61,28 @@ export function installFakeGemini() {
     },
     /** A successful generateContent answer whose text is the JSON of `json`. */
     reply(json: unknown) {
-      queue.push({ status: 200, body: { candidates: [{ content: { parts: [{ text: JSON.stringify(json) }] }, finishReason: 'STOP' }] } });
+      queue.push({ status: 200, body: answer(JSON.stringify(json)) });
     },
     /** A successful answer whose text is the raw string (not JSON-encoded again). */
     replyText(text: string) {
-      queue.push({ status: 200, body: { candidates: [{ content: { parts: [{ text }] }, finishReason: 'STOP' }] } });
+      queue.push({ status: 200, body: answer(text) });
     },
     /** Any raw 200 body, e.g. a blocked response. */
     replyRaw(body: unknown) {
       queue.push({ status: 200, body });
+    },
+    /** A streamed answer: each raw chunk becomes one server-sent event. */
+    replyChunks(chunks: unknown[]) {
+      queue.push({ chunks });
+    },
+    /** A streamed answer whose text arrives in the given pieces, with usage on the last chunk. */
+    replyPieces(pieces: string[], usage?: { promptTokenCount: number; candidatesTokenCount: number; thoughtsTokenCount?: number }) {
+      queue.push({
+        chunks: pieces.map((text, i) => ({
+          candidates: [{ content: { parts: [{ text }] }, ...(i === pieces.length - 1 ? { finishReason: 'STOP' } : {}) }],
+          ...(i === pieces.length - 1 && usage ? { usageMetadata: usage } : {}),
+        })),
+      });
     },
     replyStatus(status: number, body: unknown = {}) {
       queue.push({ status, body });

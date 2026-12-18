@@ -14,7 +14,7 @@ import type { Recipe } from '../lib/recipe';
 
 export interface AiState {
   settings: GeminiSettings;
-  busy?: { label: string; token: number };
+  busy?: { label: string; token: number; stream?: { text: string; attempt: number } };
   error?: string;
   /** Why `error` is set; the busy bar offers a Settings link for some codes. */
   errorCode?: GeminiErrorCode;
@@ -34,11 +34,16 @@ export const ai: AiState = {
 };
 
 let onChange: () => void = () => undefined;
+/** Redraws only the live preview of a streaming answer; a full render would disturb typing and scrolling. */
+let onStream: () => void = () => undefined;
 let counter = 0;
 let controller: AbortController | undefined;
+/** How often the live preview redraws while an answer streams in. */
+export const STREAM_REDRAW_MS = 100;
 
-export async function initAi(rerender: () => void): Promise<void> {
+export async function initAi(rerender: () => void, restream: () => void = rerender): Promise<void> {
   onChange = rerender;
+  onStream = restream;
   ai.settings = await loadSettings();
 }
 
@@ -51,12 +56,15 @@ export function aiReady(): boolean {
   return ai.settings.enabled && ai.settings.apiKey !== '';
 }
 
+export type OnText = (text: string, attempt: number) => void;
+
 /** Runs one Gemini job. A newer runAi or cancelAi() aborts the older; its result is discarded.
+ *  The job passes `onText` to generate() so the answer shows in the busy bar as it streams in.
  *  `stillValid` is checked after the await: false → result dropped silently.
  *  Resolves to undefined when dropped, cancelled or failed (then `ai.error` says why). */
 export async function runAi<T>(
   label: string,
-  job: (signal: AbortSignal) => Promise<T>,
+  job: (signal: AbortSignal, onText: OnText) => Promise<T>,
   stillValid: () => boolean,
 ): Promise<T | undefined> {
   controller?.abort();
@@ -67,8 +75,17 @@ export async function runAi<T>(
   ai.error = undefined;
   ai.errorCode = undefined;
   onChange();
+  let redraw: ReturnType<typeof setTimeout> | undefined;
+  const onText: OnText = (text, attempt) => {
+    if (token !== counter || !ai.busy) return;
+    ai.busy.stream = { text, attempt };
+    redraw ??= setTimeout(() => {
+      redraw = undefined;
+      if (token === counter) onStream();
+    }, STREAM_REDRAW_MS);
+  };
   try {
-    const result = await job(mine.signal);
+    const result = await job(mine.signal, onText);
     if (token !== counter || !stillValid()) return undefined;
     return result;
   } catch (e) {
@@ -79,6 +96,7 @@ export async function runAi<T>(
     ai.errorCode = code;
     return undefined;
   } finally {
+    clearTimeout(redraw);
     if (token === counter) {
       ai.busy = undefined;
       controller = undefined;
@@ -182,12 +200,12 @@ export async function readPageWithGemini(): Promise<void> {
   const urlAtStart = hooks.currentUrl();
   const answer = await runAi(
     'Reading the page',
-    async (signal) => {
+    async (signal, onText) => {
       // Gemini off or no key: fail before touching the page.
       assertReady(ai.settings);
       const page = await hooks.collect();
       if (!page) throw new GeminiError('other', 'page could not be read');
-      const g = await generate<GeminiRecipe>(pageTextPrompt(page), ai.settings, { signal });
+      const g = await generate<GeminiRecipe>(pageTextPrompt(page), ai.settings, { signal, onText });
       if (g.found === false) return { none: true as const };
       return { recipe: recipeFromGemini(g, { origin: 'page-text', sourceUrl: page.url, image: page.image }) };
     },
@@ -213,10 +231,10 @@ export async function readPhotoWithGemini(file: Blob): Promise<void> {
   const slotAtStart = hooks.photoSlot();
   const answer = await runAi(
     'Reading the photo',
-    async (signal) => {
+    async (signal, onText) => {
       assertReady(ai.settings);
       const image = await fileToImagePart(file);
-      const g = await generate<GeminiRecipe>(photoPrompt(image), ai.settings, { signal });
+      const g = await generate<GeminiRecipe>(photoPrompt(image), ai.settings, { signal, onText });
       if (g.found === false) return { none: true as const };
       return { recipe: recipeFromGemini(g, { origin: 'photo' }) };
     },
@@ -235,9 +253,9 @@ export async function askFix(view: ViewState, problem: string): Promise<void> {
   const stepIndex = view.cookIndex;
   const answer = await runAi(
     'Finding a fix',
-    async (signal) => {
+    async (signal, onText) => {
       assertReady(ai.settings);
-      const g = await generate<FixAnswer>(fixPrompt(view.recipe, { factor: view.factor, system: view.system }, stepIndex, problem), ai.settings, { signal });
+      const g = await generate<FixAnswer>(fixPrompt(view.recipe, { factor: view.factor, system: view.system }, stepIndex, problem), ai.settings, { signal, onText });
       const fix = (Array.isArray(g.fix) ? g.fix : []).filter((f) => typeof f === 'string' && f.trim() !== '');
       if (!fix.length) throw new GeminiError('other', 'empty fix');
       return { fix, avoidNextTime: g.avoidNextTime?.trim() || undefined } as FixAnswer;
@@ -259,10 +277,10 @@ export async function makeVersion(req: VersionRequest): Promise<void> {
   const key = cacheKey(`${idOf(base)}:${linesHash(base.ingredients)}`, 'version', JSON.stringify(req));
   const version = await runAi(
     versionLabel(base, req),
-    async (signal) => {
+    async (signal, onText) => {
       assertReady(ai.settings);
       const cached = await cacheGet<GeminiRecipe>(key);
-      const g = cached ?? (await generate<GeminiRecipe>(versionPrompt(base, req), ai.settings, { signal }));
+      const g = cached ?? (await generate<GeminiRecipe>(versionPrompt(base, req), ai.settings, { signal, onText }));
       const built = buildVersion(base, req, g); // throws bad-answer before a bad answer is cached
       if (!cached) await cachePut(key, g);
       return built;
@@ -281,11 +299,11 @@ export async function checkHiddenAllergens(view: ViewState): Promise<void> {
   const key = cacheKey(`${idOf(recipe)}:${linesHash(recipe.ingredients)}`, 'allergens');
   const finds = await runAi(
     'Checking for hidden allergens',
-    async (signal) => {
+    async (signal, onText) => {
       assertReady(ai.settings);
       const cached = await cacheGet<HiddenFind[]>(key);
       if (cached) return cached;
-      const g = await generate<HiddenAllergenAnswer>(hiddenAllergenPrompt(recipe), ai.settings, { signal });
+      const g = await generate<HiddenAllergenAnswer>(hiddenAllergenPrompt(recipe), ai.settings, { signal, onText });
       if (!g || !Array.isArray(g.finds)) throw new GeminiError('bad-answer', 'no finds list');
       const clean = g.finds.filter((f) => f && typeof f.reason === 'string' && typeof f.index === 'number');
       await cachePut(key, clean);

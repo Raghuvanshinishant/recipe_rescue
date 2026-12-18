@@ -22,7 +22,7 @@ const click = async (label: string | RegExp) => {
   button(label).click();
   await settle();
 };
-const tagCalls = () => gemini.calls.filter((c) => c.url.includes(':generateContent'));
+const tagCalls = () => gemini.calls.filter((c) => c.url.includes(':streamGenerateContent'));
 const embedCalls = () => gemini.calls.filter((c) => c.url.includes(':batchEmbedContents'));
 const search = () => app().querySelector('input.search') as HTMLInputElement;
 const typeQuery = async (q: string) => {

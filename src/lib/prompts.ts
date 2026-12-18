@@ -1,5 +1,6 @@
 import { ALLERGEN_IDS, type HiddenFind } from './allergens';
 import type { GenerateRequest } from './gemini';
+import type { Schema } from './schema';
 import { presentIngredients, presentSteps, type Presentation } from './present';
 import type { Recipe } from './recipe';
 import { parseLeadingQuantity } from './quantity';
@@ -26,7 +27,7 @@ export interface GeminiRecipe {
   prep?: string[];
 }
 
-export const RECIPE_SCHEMA = {
+export const RECIPE_SCHEMA: Schema = {
   type: 'OBJECT',
   properties: {
     found: { type: 'BOOLEAN' },
@@ -62,6 +63,19 @@ export const RECIPE_SCHEMA = {
   required: ['found', 'name', 'ingredients', 'steps'],
 };
 
+/** A version is always a recipe, so it has no `found`. */
+export const VERSION_SCHEMA: Schema = { ...RECIPE_SCHEMA, required: ['name', 'ingredients', 'steps'] };
+
+/** What the schema cannot say: a recipe that was found has a name, ingredients and steps. */
+export function checkRecipe(value: GeminiRecipe): string[] {
+  if (value.found === false) return [];
+  const errors: string[] = [];
+  if (!value.name?.trim()) errors.push('$.name: a found recipe needs a name');
+  if (!value.ingredients?.length) errors.push('$.ingredients: a found recipe needs at least one ingredient');
+  if (!value.steps?.length) errors.push('$.steps: a found recipe needs at least one step');
+  return errors;
+}
+
 export const MAX_PAGE_CHARS = 40_000;
 
 /** Collapse runs of blank lines and cut to what we are willing to send. */
@@ -78,6 +92,7 @@ export function pageTextPrompt(page: { title: string; url: string; text: string 
     system: `You read a web page and extract the one recipe on it. If the page has no recipe, set found to false and leave name empty and ingredients and steps empty.\n${LINE_RULES}`,
     parts: [{ text: `Page title: ${page.title}\nPage address: ${page.url}\n\n${trimPageText(page.text)}` }],
     schema: RECIPE_SCHEMA,
+    check: checkRecipe,
   };
 }
 
@@ -86,6 +101,7 @@ export function photoPrompt(image: { mimeType: string; data: string }): Generate
     system: `You read a photo of a recipe (a cookbook page, a card, a screenshot) and extract the one recipe in it. If the photo shows no recipe, set found to false and leave name empty and ingredients and steps empty.\n${LINE_RULES}`,
     parts: [{ inlineData: image }, { text: 'Extract the recipe in this photo.' }],
     schema: RECIPE_SCHEMA,
+    check: checkRecipe,
   };
 }
 
@@ -93,7 +109,7 @@ export interface FixAnswer { fix: string[]; avoidNextTime?: string }
 
 export const FIX_PROBLEMS = ['Too salty', 'Too spicy', 'Burning / sticking', 'Too thick', 'Too runny', 'Split / curdled'] as const;
 
-export const FIX_SCHEMA = {
+export const FIX_SCHEMA: Schema = {
   type: 'OBJECT',
   properties: {
     fix: { type: 'ARRAY', items: { type: 'STRING' } },
@@ -115,6 +131,7 @@ export function fixPrompt(recipe: Recipe, p: Presentation, stepIndex: number, pr
       },
     ],
     schema: FIX_SCHEMA,
+    check: (v: FixAnswer) => (v.fix.some((f) => f.trim()) ? [] : ['$.fix: give at least one thing to do']),
   };
 }
 
@@ -182,7 +199,7 @@ function markingRule(req: VersionRequest): string {
 }
 
 /**
- * A full recipe in RECIPE_SCHEMA. Which lines carry marks depends on the kind (see markingRule):
+ * A full recipe in VERSION_SCHEMA. Which lines carry marks depends on the kind (see markingRule):
  * diet and swap mark ingredient lines with changed/was, equipment and rewrite mark steps,
  * translate marks nothing.
  */
@@ -196,13 +213,14 @@ export function versionPrompt(base: Recipe, req: VersionRequest): GenerateReques
         text: `${versionTask(base, req)}\n\nRecipe: ${base.name}${base.servings ? `\nServings: ${base.servings}` : ''}\n\nIngredients:\n${ingredients}\n\nMethod:\n${steps}`,
       },
     ],
-    schema: RECIPE_SCHEMA,
+    schema: VERSION_SCHEMA,
+    check: checkRecipe,
   };
 }
 
 // ------------------------------------------------------------------ hidden allergens
 
-export const HIDDEN_ALLERGEN_SCHEMA = {
+export const HIDDEN_ALLERGEN_SCHEMA: Schema = {
   type: 'OBJECT',
   properties: {
     finds: {
@@ -241,7 +259,7 @@ export const TAG_VOCABULARY: string[] = [
   'vegetarian', 'vegan', 'jain', 'egg-free', 'gluten-free', 'quick', 'weeknight', 'weekend project',
 ];
 
-export const TAG_SCHEMA = {
+export const TAG_SCHEMA: Schema = {
   type: 'OBJECT',
   properties: { tags: { type: 'ARRAY', items: { type: 'STRING' } } },
   required: ['tags'],

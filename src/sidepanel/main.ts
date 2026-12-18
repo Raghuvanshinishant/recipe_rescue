@@ -21,7 +21,7 @@ import {
 } from '../lib/timerStore';
 import type { UnitSystem } from '../lib/units';
 import { ai, bindPage, cancelAi, checkKey, initAi, askFix, checkHiddenAllergens, makeVersion, tagAndIndex, meaningSearch, backfill, cancelBackfill, readPageWithGemini, readPhotoWithGemini, clearAiError, aiReady, meaningReady, setEnabled, setKey, setModels } from './ai';
-import { renderBusy, renderPinnedBar, renderSettings } from './aiViews';
+import { patchPreview, renderBusy, renderPinnedBar, renderSettings } from './aiViews';
 import { renderBox, renderNav, renderShopping, type Tab } from './boxViews';
 import { filterBox } from '../lib/boxModel';
 import { el } from './dom';
@@ -835,7 +835,7 @@ onBoxChanged(() => {
 });
 
 render();
-void Promise.all([loadTimers(), loadBox(), loadShopping(), initAi(renderKeepingFocus)]).then(([t, b, s]) => {
+void Promise.all([loadTimers(), loadBox(), loadShopping(), initAi(renderKeepingFocus, () => patchPreview(ai))]).then(([t, b, s]) => {
   timers = t;
   box = b;
   shopping = s;

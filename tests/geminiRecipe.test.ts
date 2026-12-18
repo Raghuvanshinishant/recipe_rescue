@@ -3,7 +3,7 @@ import { GeminiError } from '../src/lib/gemini';
 import { buildVersion, recipeFromGemini, normaliseDigits } from '../src/lib/geminiRecipe';
 import { displayName, idOf } from '../src/lib/boxModel';
 import { timerKey } from '../src/lib/timerStore';
-import { FIX_PROBLEMS, FIX_SCHEMA, LINE_RULES, fixPrompt, pageTextPrompt, photoPrompt, trimPageText, versionLabel, versionPrompt, RECIPE_SCHEMA, type GeminiRecipe } from '../src/lib/prompts';
+import { FIX_PROBLEMS, FIX_SCHEMA, LINE_RULES, fixPrompt, pageTextPrompt, photoPrompt, trimPageText, versionLabel, versionPrompt, VERSION_SCHEMA, type GeminiRecipe } from '../src/lib/prompts';
 import { transformLine } from '../src/lib/units';
 import { allergensOf } from '../src/lib/allergens';
 import { stepTimerMinutes } from '../src/lib/timers';
@@ -170,7 +170,7 @@ describe('versions', () => {
     expect(sent).toContain('200 ml cream');
     expect(sent).toContain('yogurt, no cream');
     expect(req.system).toContain(LINE_RULES);
-    expect(req.schema).toBe(RECIPE_SCHEMA);
+    expect(req.schema).toBe(VERSION_SCHEMA);
     expect(sent).toContain('Cook the chicken.');
   });
 

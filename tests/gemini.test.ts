@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GeminiError, embed, errorMessage, generate, testKey, type GeminiErrorCode, type GeminiSettings } from '../src/lib/gemini';
+import { GeminiError, embed, errorMessage, generate, generateDetailed, testKey, type GeminiErrorCode, type GeminiSettings } from '../src/lib/gemini';
 import { installFakeGemini } from './helpers/fakeGemini';
+import type { Schema } from '../src/lib/schema';
 
 const settings: GeminiSettings = { enabled: true, apiKey: 'K123', textModel: 'text-m', embedModel: 'embed-m' };
-const req = { system: 'sys', parts: [{ text: 'hi' }], schema: { type: 'OBJECT' } };
+const req = { system: 'sys', parts: [{ text: 'hi' }], schema: { type: 'OBJECT' } as Schema };
 
 afterEach(() => {
   vi.useRealTimers();
@@ -28,7 +29,7 @@ describe('generate', () => {
     expect(fake.calls).toHaveLength(1);
     const c = fake.calls[0]!;
     expect(c.url).not.toContain('key=');
-    expect(c.url).toBe('https://generativelanguage.googleapis.com/v1beta/models/text-m:generateContent');
+    expect(c.url).toBe('https://generativelanguage.googleapis.com/v1beta/models/text-m:streamGenerateContent?alt=sse');
     expect(c.method).toBe('POST');
     expect(c.headers['x-goog-api-key']).toBe('K123');
     expect(c.body).toEqual({
@@ -78,9 +79,12 @@ describe('generate', () => {
   it('reports an answer that is not JSON, or missing', async () => {
     const fake = installFakeGemini();
     fake.replyText('not json');
+    fake.replyText('still not json');
     expect(await codeOf(generate(req, settings))).toBe('bad-answer');
     fake.replyRaw({ candidates: [] });
+    fake.replyRaw({ candidates: [] });
     expect(await codeOf(generate(req, settings))).toBe('bad-answer');
+    expect(fake.calls).toHaveLength(4);
   });
 
   it('times out after 60 seconds of silence', async () => {
@@ -114,7 +118,7 @@ describe('generate', () => {
 
   it('uses an injected fetchImpl', async () => {
     const fetchImpl = vi.fn(async () =>
-      new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"a":1}' }] } }] }), { status: 200 }),
+      new Response(`data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"a":1}' }] } }] })}\n\n`, { status: 200 }),
     );
     expect(await generate(req, settings, { fetchImpl: fetchImpl as unknown as typeof fetch })).toEqual({ a: 1 });
     expect(fetchImpl).toHaveBeenCalledOnce();
@@ -187,4 +191,111 @@ describe('errorMessage', () => {
   for (const [code, text] of Object.entries(copy)) {
     it(`${code}`, () => expect(errorMessage(code as GeminiErrorCode)).toBe(text));
   }
+});
+
+describe('generate: streaming, validation and retry', () => {
+  const recipeReq = {
+    system: 'sys',
+    parts: [{ text: 'hi' }],
+    schema: { type: 'OBJECT', properties: { name: { type: 'STRING' }, n: { type: 'INTEGER' } }, required: ['name'] } as Schema,
+  };
+
+  it('reports the text as it arrives, then returns usage and timing', async () => {
+    const fake = installFakeGemini();
+    fake.replyPieces(['{"na', 'me":"Da', 'l"}'], { promptTokenCount: 12, candidatesTokenCount: 5, thoughtsTokenCount: 30 });
+    const seen: string[] = [];
+    const result = await generateDetailed<{ name: string }>(recipeReq, settings, { onText: (t) => seen.push(t) });
+    expect(seen).toEqual(['{"na', '{"name":"Da', '{"name":"Dal"}']);
+    expect(result.value).toEqual({ name: 'Dal' });
+    expect(result.attempts).toHaveLength(1);
+    expect(result.attempts[0]!.usage).toEqual({ inputTokens: 12, outputTokens: 5, thinkingTokens: 30 });
+    expect(result.attempts[0]!.errors).toEqual([]);
+    expect(result.attempts[0]!.firstTextMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it('leaves thought parts out of the answer', async () => {
+    const fake = installFakeGemini();
+    fake.replyChunks([
+      { candidates: [{ content: { parts: [{ text: 'thinking about dal', thought: true }] } }] },
+      { candidates: [{ content: { parts: [{ text: '{"name":"Dal"}' }] }, finishReason: 'STOP' }] },
+    ]);
+    expect(await generate(recipeReq, settings)).toEqual({ name: 'Dal' });
+  });
+
+  it('retries once with the validation errors, and keeps the first answer in the conversation', async () => {
+    const fake = installFakeGemini();
+    fake.replyText('{"n":1.5}');
+    fake.reply({ name: 'Dal', n: 2 });
+    const attempts: number[] = [];
+    const result = await generateDetailed(recipeReq, settings, { onText: (_, a) => attempts.push(a) });
+    expect(result.value).toEqual({ name: 'Dal', n: 2 });
+    expect(result.attempts.map((a) => a.errors)).toEqual([
+      ['$.name: required property is missing', '$.n: expected an integer, got number'],
+      [],
+    ]);
+    expect(attempts).toEqual([0, 1]);
+    expect(fake.calls).toHaveLength(2);
+    const second = fake.calls[1]!.body.contents;
+    expect(second).toHaveLength(3);
+    expect(second[1]).toEqual({ role: 'model', parts: [{ text: '{"n":1.5}' }] });
+    expect(second[2].role).toBe('user');
+    expect(second[2].parts[0].text).toContain('- $.name: required property is missing');
+    expect(second[2].parts[0].text).toContain('- $.n: expected an integer, got number');
+  });
+
+  it('runs the request check after the schema', async () => {
+    const fake = installFakeGemini();
+    fake.reply({ name: '' });
+    fake.reply({ name: 'Dal' });
+    const check = (v: { name: string }) => (v.name ? [] : ['$.name: empty']);
+    const result = await generateDetailed({ ...recipeReq, check }, settings);
+    expect(result.attempts.map((a) => a.errors)).toEqual([['$.name: empty'], []]);
+  });
+
+  it('gives up after the retry with bad-answer, carrying both attempts', async () => {
+    const fake = installFakeGemini();
+    fake.replyText('nope');
+    fake.reply({ n: 1 });
+    try {
+      await generate(recipeReq, settings);
+      expect.unreachable();
+    } catch (e) {
+      const err = e as GeminiError;
+      expect(err.code).toBe('bad-answer');
+      expect(err.attempts).toHaveLength(2);
+      expect(err.attempts![0]!.errors[0]).toMatch(/not valid JSON/);
+      expect(err.attempts![1]!.errors).toEqual(['$.name: required property is missing']);
+    }
+    expect(fake.calls).toHaveLength(2);
+  });
+
+  it('asks again unchanged after an empty answer', async () => {
+    const fake = installFakeGemini();
+    fake.replyRaw({ candidates: [] });
+    fake.reply({ name: 'Dal' });
+    expect(await generate(recipeReq, settings)).toEqual({ name: 'Dal' });
+    expect(fake.calls[1]!.body.contents).toEqual(fake.calls[0]!.body.contents);
+  });
+
+  it('does not retry a blocked answer', async () => {
+    const fake = installFakeGemini();
+    fake.replyChunks([{ candidates: [{ content: { parts: [{ text: '{"na' }] } }] }, { candidates: [{ finishReason: 'SAFETY' }] }]);
+    expect(await codeOf(generate(recipeReq, settings))).toBe('blocked');
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  it('cancelling mid-stream reports aborted', async () => {
+    const ctl = new AbortController();
+    const fetchImpl = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const body = new ReadableStream({
+        start(c) {
+          c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"na' }] } }] })}\n\n`));
+          init?.signal?.addEventListener('abort', () => c.error(new DOMException('aborted', 'AbortError')));
+        },
+      });
+      return new Response(body, { status: 200 });
+    });
+    const p = codeOf(generate(recipeReq, settings, { signal: ctl.signal, fetchImpl: fetchImpl as unknown as typeof fetch, onText: () => ctl.abort() }));
+    expect(await p).toBe('aborted');
+  });
 });

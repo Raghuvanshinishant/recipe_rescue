@@ -1,6 +1,7 @@
 import { el } from './dom';
 import { aiReady, meaningReady, type AiState } from './ai';
 import { FIX_PROBLEMS } from '../lib/prompts';
+import { parsePartialJson } from '../lib/schema';
 import type { VersionRequest } from '../lib/prompts';
 import type { Actions, ViewState } from './views';
 
@@ -95,13 +96,52 @@ function renderBackfill(state: AiState, h: Pick<SettingsHandlers, 'backfill' | '
 
 const SETTINGS_CODES = new Set(['no-key', 'off', 'bad-key', 'permission']);
 
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const textOf = (line: unknown): string =>
+  typeof line === 'string' ? line : line && typeof (line as { text?: unknown }).text === 'string' ? (line as { text: string }).text : '';
+
+/** The answer so far, read from the partial JSON: what it is called, how much has arrived, the line being written. */
+export function renderPreview(stream?: { text: string; attempt: number }): HTMLElement {
+  const box = el('div', { class: 'ai-preview', attrs: { 'aria-live': 'off' } });
+  if (!stream) return box;
+  const v = parsePartialJson(stream.text) as Record<string, unknown> | undefined;
+  if (stream.attempt > 0) box.append(el('p', { class: 'ai-retry' }, "The first answer didn't match the format. Fixing it…"));
+  if (v && typeof v === 'object' && !Array.isArray(v)) {
+    if (typeof v.name === 'string' && v.name) box.append(el('p', { class: 'ai-preview-name' }, v.name));
+    const counts: string[] = [];
+    const ingredients = Array.isArray(v.ingredients) ? v.ingredients : undefined;
+    const steps = Array.isArray(v.steps) ? v.steps : undefined;
+    const finds = Array.isArray(v.finds) ? v.finds : undefined;
+    const fix = Array.isArray(v.fix) ? v.fix : undefined;
+    if (ingredients) counts.push(plural(ingredients.length, 'ingredient', 'ingredients'));
+    if (steps) counts.push(plural(steps.length, 'step', 'steps'));
+    if (finds) counts.push(plural(finds.length, 'hidden allergen', 'hidden allergens'));
+    if (counts.length) box.append(el('p', { class: 'small' }, counts.join(' · ')));
+    if (fix?.length) box.append(el('ul', {}, ...fix.map((f) => el('li', {}, textOf(f)))));
+    const latest = textOf(steps?.length ? steps[steps.length - 1] : ingredients?.[ingredients.length - 1]);
+    if (latest) box.append(el('p', { class: 'ai-preview-line' }, latest));
+  }
+  box.append(el('p', { class: 'small muted' }, `${stream.text.length} characters received`));
+  return box;
+}
+
+/** Swaps in a fresh preview without re-rendering the panel (called every 100 ms while an answer streams). */
+export function patchPreview(state: AiState): void {
+  document.querySelector('.ai-preview')?.replaceWith(renderPreview(state.busy?.stream));
+}
+
 export function renderBusy(state: AiState, cancel: () => void, openSettings: () => void = () => undefined, dismiss: () => void = () => undefined): HTMLElement | null {
   if (state.busy) {
     return el(
       'div',
-      { class: 'ai-bar', attrs: { role: 'status' } },
-      el('span', {}, `Asking Gemini… · ${state.busy.label}`, el('span', { attrs: { 'aria-hidden': 'true' } }, ' · ')),
-      el('button', { on: { click: cancel } }, 'Cancel'),
+      { class: 'ai-busy' },
+      el(
+        'div',
+        { class: 'ai-bar', attrs: { role: 'status' } },
+        el('span', {}, `Asking Gemini… · ${state.busy.label}`, el('span', { attrs: { 'aria-hidden': 'true' } }, ' · ')),
+        el('button', { on: { click: cancel } }, 'Cancel'),
+      ),
+      renderPreview(state.busy.stream),
     );
   }
   if (state.error) {

@@ -42,7 +42,7 @@ const fire = async (url = 'https://example.com/dal') => {
   (fake.tabs.onActivated as unknown as { fire(x: unknown): void }).fire({});
   await settle();
 };
-const generateCalls = () => gemini.calls.filter((c) => c.url.includes(':generateContent'));
+const generateCalls = () => gemini.calls.filter((c) => c.url.includes(':streamGenerateContent'));
 const saved = (id: string, name: string, savedAt: number) => ({
   id, savedAt, notes: '', tags: [], recipe: { name, ingredients: ['1 cup rice'], steps: [{ text: 'Cook.' }], origin: 'jsonld' },
 });

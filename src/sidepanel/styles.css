@@ -332,6 +332,15 @@ button.danger { background: #b91c1c; border-color: #b91c1c; color: #fff; font-si
   font-size: 0.85rem;
 }
 .ai-bar.error { color: var(--fg); border-color: var(--accent); }
+.ai-busy .ai-bar { margin-bottom: 4px; }
+.ai-preview { margin: 0 0 8px; padding: 6px 10px; border-left: 3px solid var(--accent); font-size: 0.85rem; }
+.ai-preview:empty { display: none; }
+.ai-preview p, .ai-preview ul { margin: 2px 0; }
+.ai-preview ul { padding-left: 18px; }
+.ai-preview-name { font-weight: 600; }
+.ai-preview-line { color: var(--muted); font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-preview .muted { color: var(--muted); }
+.ai-retry { color: var(--accent); font-weight: 600; }
 .settings label.field { display: block; margin-top: 12px; font-weight: 600; font-size: 0.9rem; }
 .settings label.field input[type='text'],
 .settings label.field input[type='password'] { display: block; width: 100%; margin-top: 4px; box-sizing: border-box; }

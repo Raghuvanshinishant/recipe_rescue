@@ -86,7 +86,7 @@ describe('Gemini settings', () => {
 
 describe('runAi', () => {
   const job = (signal: AbortSignal) =>
-    generate<{ ok: boolean }>({ system: 's', parts: [{ text: 'x' }], schema: {} }, ai.settings, { signal });
+    generate<{ ok: boolean }>({ system: 's', parts: [{ text: 'x' }], schema: { type: 'OBJECT' } }, ai.settings, { signal });
 
   it('a second job aborts the first', async () => {
     let first: AbortSignal | undefined;
@@ -121,6 +121,36 @@ describe('runAi', () => {
     cancelAi(); // re-renders without a tab change, which would now clear the error
     await settle();
     expect(app().querySelector('.ai-bar.error')?.textContent).toContain('free limit');
+  });
+
+  it('shows the answer under the busy bar while it streams, and a retry note on the second attempt', async () => {
+    let finish: (v: string) => void = () => undefined;
+    let push: (text: string, attempt: number) => void = () => undefined;
+    const p = runAi(
+      'streaming',
+      (_signal, onText) => {
+        push = onText;
+        return new Promise<string>((resolve) => (finish = resolve));
+      },
+      () => true,
+    );
+    await settle();
+    const preview = () => app().querySelector('.ai-preview')?.textContent ?? '';
+    expect(preview()).toBe('');
+    push('{"name":"Weeknight Dal","ingredients":[{"text":"1 cup toor dal"},{"text":"3 cups wa', 0);
+    expect(preview()).toBe(''); // redraws are batched
+    await new Promise((r) => setTimeout(r, 150));
+    expect(preview()).toContain('Weeknight Dal');
+    expect(preview()).toContain('2 ingredients');
+    expect(preview()).toContain('3 cups wa');
+    expect(preview()).not.toContain('Fixing');
+    push('{"name":"Dal"', 1);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(preview()).toContain("didn't match the format. Fixing it");
+    finish('done');
+    expect(await p).toBe('done');
+    await settle();
+    expect(app().querySelector('.ai-preview')).toBeNull();
   });
 });
 
